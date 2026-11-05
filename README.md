@@ -23,7 +23,9 @@ The opening calibration is an actual, deterministic Exp3 × UCB simulation, clea
 
 ## Internet access
 
-[Deploy the complete arena on Render](https://render.com/deploy?repo=https://github.com/phierhager/econbench) using the included `render.yaml`. It keeps the repository private, serves the Python UI/API over HTTPS, enables a workspace password, and persists experiments on disk. **The specified Render service and disk are paid resources.** You approve them in your own Render account; this repository does not create a hosting account automatically. See [step-by-step hosting instructions](docs/hosting.md) for private-repository access, login and provider keys. GitHub Pages alone cannot execute this Python backend.
+For **no additional hosting subscription**, use an existing Linux server at your chair. A regular SSH account can install and run the app without root or Docker; a university HTTPS gateway can give it a permanent web address. A permitted Cloudflare Quick Tunnel can provide a temporary demo URL. See the [SSH server and free hosting guide](docs/self-hosting.md).
+
+Render also offers a free Python tier, but local experiments are lost when that tier sleeps or restarts. The included `render.yaml` instead configures a **paid** service and persistent disk; it is an optional managed-hosting route, not a free deployment. See [Render setup](docs/hosting.md). GitHub Pages alone cannot execute this Python backend. Model API costs are separate from hosting costs.
 
 ## Deployments and markets
 

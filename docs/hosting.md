@@ -1,4 +1,6 @@
-# Put the complete arena on the internet
+# Optional paid hosting on Render
+
+**For a no-subscription setup on the chair server or a free temporary demo, start with the [SSH and free hosting guide](self-hosting.md).** The configuration below is the paid managed-hosting option.
 
 Use the [Render deployment button](https://render.com/deploy?repo=https://github.com/phierhager/econbench) to deploy the existing Python application. The committed [Blueprint](../render.yaml) configures one web service, HTTPS, a shared workspace login, and a persistent disk for experiment records. GitHub Pages serves static files and cannot execute the Python engine or store provider credentials for server-side requests.
 
