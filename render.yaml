@@ -1,0 +1,28 @@
+# A single persistent Python service. Review Render's resource cost before creating it.
+services:
+  - type: web
+    name: econbench
+    runtime: python
+    branch: main
+    region: frankfurt
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    buildCommand: pip install --require-hashes -r requirements.txt && pip install --no-deps .
+    startCommand: econbench serve --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    disk:
+      name: econbench-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.14
+      - key: ECONBENCH_DATA_DIR
+        value: /var/data/econbench
+      - key: ECONBENCH_REQUIRE_AUTH
+        value: "true"
+      - key: ECONBENCH_USERNAME
+        value: econbench
+      - key: ECONBENCH_PASSWORD
+        generateValue: true

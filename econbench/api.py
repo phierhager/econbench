@@ -15,11 +15,13 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from .auth import WorkspaceAuthMiddleware, auth_configuration_valid
 from .schema import AgentConfig, ExperimentConfig
 from .storage import Store
 
 STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="EconBench", version=__version__)
+app.add_middleware(WorkspaceAuthMiddleware)
 store = Store(os.environ.get("ECONBENCH_DATA_DIR", ".econbench"))
 pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="econbench")
 cancel_events = {}
@@ -41,6 +43,16 @@ async def same_origin_writes(request: Request, call_next):
         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
     )
     return response
+
+
+@app.get("/healthz")
+def health():
+    valid = auth_configuration_valid()
+    return Response(
+        content='{"status":"ok"}' if valid else '{"status":"configuration_error"}',
+        status_code=200 if valid else 503,
+        media_type="application/json",
+    )
 
 
 @app.get("/api/status")
