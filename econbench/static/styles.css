@@ -2,7 +2,7 @@
   --bg: #f5f7f7;
   --paper: #fff;
   --ink: #162b31;
-  --muted: #74828a;
+  --muted: #62727a;
   --line: #e4e9e9;
   --green: #26775d;
   --mint: #e7f3ed;
@@ -433,8 +433,8 @@ h3 {
   letter-spacing: 0;
 }
 .metric-note {
-  font-size: 10px;
-  color: #899598;
+  font-size: 11px;
+  color: #647672;
   line-height: 1.6;
 }
 .metric-icon {
@@ -736,8 +736,8 @@ tr:last-child td {
   overflow: auto;
 }
 .footnote {
-  font-size: 10px;
-  color: #8a9694;
+  font-size: 11px;
+  color: #647672;
   line-height: 1.8;
   margin: 13px 0;
 }
@@ -867,8 +867,8 @@ tr:last-child td {
   min-height: 95px;
 }
 .field .hint {
-  font-size: 9px;
-  color: #92a096;
+  font-size: 11px;
+  color: #647672;
   line-height: 1.6;
 }
 .fields.two {
@@ -1547,4 +1547,215 @@ tr:last-child td {
   .market-option p {
     font-size: 9px;
   }
+}
+/* Model connections and a clear route from credentials to evidence. */
+.study-steps {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+  color: #637a75;
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+.study-steps button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 7px 0;
+}
+.study-steps b {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  background: #e3eee8;
+  border-radius: 50%;
+  color: #2c775d;
+  font-size: 10px;
+}
+.baseline-notice {
+  margin-bottom: 20px;
+}
+.connection-explainer {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin: 0 0 24px;
+  padding: 23px;
+  background: #eaf1ee;
+  border-radius: 8px;
+}
+.connection-explainer h3 {
+  margin: 10px 0 7px;
+}
+.connection-explainer p {
+  font-size: 12px;
+  color: #60776e;
+  line-height: 1.7;
+  margin: 0;
+}
+.connection-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.connection-card .panel-head {
+  align-items: flex-start;
+  gap: 10px;
+}
+.connection-card .panel-head h2 {
+  font-size: 15px;
+}
+.connection-card .panel-body {
+  padding: 20px;
+}
+.connection-state {
+  min-height: 55px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: #697c75;
+}
+.key-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: #516d61;
+  margin: 0 0 9px;
+}
+.connection-card input[type="password"] {
+  width: 100%;
+  min-height: 42px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fbfcfb;
+  font-size: 13px;
+  margin-bottom: 15px;
+}
+.connection-card .button-row {
+  gap: 9px;
+}
+.key-link {
+  font-size: 10px;
+  text-decoration: none;
+  display: inline-block;
+  margin: 7px 0;
+}
+.connection-error {
+  font-size: 11px;
+  line-height: 1.7;
+  color: #a34942;
+  margin: 12px 0 0;
+  min-height: 18px;
+}
+.connection-privacy {
+  margin-top: 23px;
+  padding: 25px;
+}
+.connection-privacy p {
+  font-size: 12px;
+  line-height: 1.9;
+  color: #65796e;
+  max-width: 1000px;
+}
+.connection-privacy .button-row {
+  margin-top: 18px;
+}
+.connection-privacy .footnote {
+  max-width: 540px;
+  margin: 0;
+}
+.credential-review {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+.credential-review > strong {
+  font-size: 11px;
+  color: #4c6659;
+}
+.credential-review .btn {
+  font-size: 10px;
+  padding-left: 0;
+  margin-top: 9px;
+}
+.agent-connection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 15px;
+  font-size: 11px;
+  color: #5b7466;
+}
+.agent-connection .btn {
+  font-size: 10px;
+}
+.connectionBusy {
+  opacity: 0.6;
+}
+@media (max-width: 1200px) {
+  .connection-grid {
+    grid-template-columns: 1fr;
+  }
+  .connection-card .panel-head {
+    padding-top: 20px;
+  }
+  .connection-state {
+    min-height: 0;
+  }
+  .connection-card .panel-body {
+    padding-top: 10px;
+  }
+}
+@media (max-width: 650px) {
+  .connection-explainer {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding: 19px;
+  }
+  .connection-privacy {
+    padding: 19px;
+  }
+  .study-steps {
+    gap: 7px;
+    font-size: 10px;
+  }
+  .study-steps b {
+    width: 17px;
+    height: 17px;
+    margin-right: 3px;
+  }
+  .study-steps button {
+    font-size: 10px;
+  }
+}
+
+.deployment-options {
+  border-top: 1px solid var(--line);
+  margin-top: 15px;
+  padding-top: 14px;
+}
+.deployment-options summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3d6755;
+  line-height: 1.7;
+}
+.deployment-options summary span {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: #65776d;
+  margin: 4px 0 0 14px;
+}
+.deployment-options[open] > .fields {
+  margin-top: 18px;
+}
+.connection-explainer .step-label {
+  color: #526e61;
 }

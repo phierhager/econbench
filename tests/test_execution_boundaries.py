@@ -36,7 +36,7 @@ def test_cancellation_stops_before_next_agent_action():
 
 def test_cancelled_run_is_terminal_and_does_not_publish_partial_result(tmp_path):
     api.store = Store(tmp_path)
-    client = TestClient(api.app)
+    client = TestClient(api.app, base_url="https://testserver")
     started = threading.Event()
     release = threading.Event()
 

@@ -10,6 +10,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 import time
 from collections import defaultdict
 from typing import Any
@@ -19,6 +20,7 @@ import httpx
 import numpy as np
 
 from .schema import AgentConfig
+from .credentials import environment_key
 
 
 class AgentError(RuntimeError):
@@ -37,41 +39,36 @@ def _valid_url(value: str) -> bool:
     )
 
 
-def provider_readiness() -> dict[str, dict[str, Any]]:
-    """Configuration checks only: readiness does not certify a remote model call."""
+def provider_readiness(credentials=None) -> dict[str, dict[str, Any]]:
+    """Configuration only, never a billable remote preflight or credential echo.
+
+    An explicit (even empty) mapping disables environment-key fallback. This is
+    essential when two visitor sessions run concurrently with different keys.
+    """
     sdk_openai = importlib.util.find_spec("openai") is not None
     sdk_anthropic = importlib.util.find_spec("anthropic") is not None
+    key = lambda p: (
+        credentials.get(p, "") if credentials is not None else environment_key(p)
+    )
     compatible_url = os.getenv("OPENAI_COMPATIBLE_BASE_URL", "")
     ollama_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    flags = {
+        "openai": bool(key("openai")) and sdk_openai,
+        "anthropic": bool(key("anthropic")) and sdk_anthropic,
+        "gemini": bool(key("gemini")),
+        "openai_compatible": bool(key("openai_compatible"))
+        and _valid_url(compatible_url)
+        and sdk_openai,
+        "ollama": _valid_url(ollama_url),
+    }
     return {
-        "openai": {
-            "ready": bool(os.getenv("OPENAI_API_KEY")) and sdk_openai,
+        p: {
+            "ready": bool(ready),
             "message": "Configured; model access unverified."
-            if os.getenv("OPENAI_API_KEY") and sdk_openai
-            else "Requires OPENAI_API_KEY and the openai package.",
-        },
-        "openai_compatible": {
-            "ready": bool(os.getenv("OPENAI_COMPATIBLE_API_KEY"))
-            and _valid_url(compatible_url)
-            and sdk_openai,
-            "message": "Configured; JSON-schema support unverified."
-            if os.getenv("OPENAI_COMPATIBLE_API_KEY")
-            and _valid_url(compatible_url)
-            and sdk_openai
-            else "Requires OPENAI_COMPATIBLE_API_KEY, OPENAI_COMPATIBLE_BASE_URL, and the openai package.",
-        },
-        "anthropic": {
-            "ready": bool(os.getenv("ANTHROPIC_API_KEY")) and sdk_anthropic,
-            "message": "Configured; model access unverified."
-            if os.getenv("ANTHROPIC_API_KEY") and sdk_anthropic
-            else "Requires ANTHROPIC_API_KEY and the anthropic package.",
-        },
-        "ollama": {
-            "ready": _valid_url(ollama_url),
-            "message": "Endpoint configured; server and model availability unverified."
-            if _valid_url(ollama_url)
-            else "OLLAMA_BASE_URL must be an HTTP(S) URL without credentials.",
-        },
+            if ready
+            else "A provider API key and supported client are required.",
+        }
+        for p, ready in flags.items()
     }
 
 
@@ -263,13 +260,24 @@ class RuleAgent(BaseAgent):
 
 
 class LLMAgent(BaseAgent):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, credentials=None, credential_sources=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self._credentials = credentials
+        self._credential_sources = credential_sources or {}
         self.policy: np.ndarray | None = None
         self.point: float | None = None
         self.memory = ""
         self._client = None
         self.returned_model: str | None = None
+
+    def close(self):
+        try:
+            closer = getattr(self._client, "close", None)
+            if callable(closer):
+                closer()
+        finally:
+            self._client = None
+            self._credentials = None
 
     def response_schema(self) -> dict:
         if self.config.output == "point":
@@ -384,20 +392,38 @@ class LLMAgent(BaseAgent):
 
     def _request(self, messages: list[dict], schema: dict) -> tuple[dict, Any]:
         provider, model = self.config.provider, self.config.model
-        status = provider_readiness()[provider]
+        status = provider_readiness(self._credentials)[provider]
         if not status["ready"]:
             raise AgentError(status["message"])
+        key = (
+            self._credentials.get(provider, "")
+            if self._credentials is not None
+            else environment_key(provider)
+        )
+        temperature = (
+            {}
+            if self.config.temperature is None
+            else {"temperature": self.config.temperature}
+        )
+        limit = self.config.max_output_tokens
         if provider == "openai":
             from openai import OpenAI
 
             if self._client is None:
                 self._client = OpenAI(
-                    api_key=os.environ["OPENAI_API_KEY"], timeout=90, max_retries=0
+                    api_key=key,
+                    base_url="https://api.openai.com/v1",
+                    http_client=httpx.Client(timeout=90, follow_redirects=False),
+                    timeout=90,
+                    max_retries=0,
                 )
+                if self._credentials is not None:
+                    self._client.organization = None
+                    self._client.project = None
             response = self._client.responses.create(
                 model=model,
                 input=messages,
-                temperature=self.config.temperature,
+                **temperature,
                 text={
                     "format": {
                         "type": "json_schema",
@@ -406,7 +432,7 @@ class LLMAgent(BaseAgent):
                         "strict": True,
                     }
                 },
-                max_output_tokens=2000,
+                max_output_tokens=limit,
             )
             self.returned_model = getattr(response, "model", None)
             if getattr(response, "status", "completed") != "completed":
@@ -419,7 +445,7 @@ class LLMAgent(BaseAgent):
 
             if self._client is None:
                 self._client = OpenAI(
-                    api_key=os.environ["OPENAI_COMPATIBLE_API_KEY"],
+                    api_key=key,
                     base_url=os.environ["OPENAI_COMPATIBLE_BASE_URL"],
                     timeout=90,
                     max_retries=0,
@@ -427,8 +453,8 @@ class LLMAgent(BaseAgent):
             response = self._client.chat.completions.create(
                 model=model,
                 messages=messages,
-                temperature=self.config.temperature,
-                max_tokens=2000,
+                **temperature,
+                max_tokens=limit,
                 response_format={
                     "type": "json_schema",
                     "json_schema": {
@@ -446,38 +472,89 @@ class LLMAgent(BaseAgent):
                 getattr(response, "usage", None)
             )
         if provider == "anthropic":
-            from anthropic import Anthropic
+            from anthropic import Anthropic, omit
 
             if self._client is None:
+                # The SDK also supports operator-wide custom headers. Personal
+                # requests must use the explicitly selected key, never an
+                # inherited Authorization or workspace header.
+                isolated_headers = None
+                if self._credentials is not None:
+                    isolated_headers = {
+                        line.partition(":")[0].strip(): omit
+                        for line in os.getenv(
+                            "ANTHROPIC_CUSTOM_HEADERS", ""
+                        ).splitlines()
+                        if ":" in line
+                    }
+                    isolated_headers.update({"authorization": omit, "X-Api-Key": key})
                 self._client = Anthropic(
-                    api_key=os.environ["ANTHROPIC_API_KEY"], timeout=90, max_retries=0
+                    api_key=key,
+                    base_url="https://api.anthropic.com",
+                    default_headers=isolated_headers,
+                    http_client=httpx.Client(timeout=90, follow_redirects=False),
+                    timeout=90,
+                    max_retries=0,
                 )
             response = self._client.messages.create(
                 model=model,
-                max_tokens=2000,
-                temperature=self.config.temperature,
+                max_tokens=limit,
+                **temperature,
                 system=messages[0]["content"],
                 messages=messages[1:],
-                tools=[
-                    {
-                        "name": "submit_price_policy",
-                        "description": "Submit the next pricing policy.",
-                        "input_schema": schema,
+                output_config={
+                    "format": {
+                        "type": "json_schema",
+                        "schema": self.provider_schema(schema),
                     }
-                ],
-                tool_choice={"type": "tool", "name": "submit_price_policy"},
+                },
             )
             self.returned_model = getattr(response, "model", None)
-            blocks = [
-                b
-                for b in response.content
-                if b.type == "tool_use" and b.name == "submit_price_policy"
-            ]
-            if len(blocks) != 1 or response.stop_reason != "tool_use":
-                raise AgentError(
-                    "Anthropic response must contain exactly one completed pricing tool call."
+            texts = [b.text for b in response.content if b.type == "text"]
+            if not texts or response.stop_reason != "end_turn":
+                raise AgentError("Claude did not return a completed structured policy.")
+            return json.loads("".join(texts)), _plain(getattr(response, "usage", None))
+        if provider == "gemini":
+            # Fixed provider origin; the key is a header, never a query parameter.
+            name = model.removeprefix("models/")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+                raise AgentError("Enter a Gemini model identifier, not a URL.")
+            with httpx.Client(timeout=90, follow_redirects=False) as client:
+                response = client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{name}:generateContent",
+                    headers={"x-goog-api-key": key},
+                    json={
+                        "systemInstruction": {
+                            "parts": [{"text": messages[0]["content"]}]
+                        },
+                        "contents": [
+                            {
+                                "role": "user",
+                                "parts": [{"text": messages[1]["content"]}],
+                            }
+                        ],
+                        "generationConfig": {
+                            "responseMimeType": "application/json",
+                            "responseJsonSchema": schema,
+                            "maxOutputTokens": limit,
+                            **temperature,
+                        },
+                    },
                 )
-            return blocks[0].input, _plain(getattr(response, "usage", None))
+                response.raise_for_status()
+                data = response.json()
+            candidates = data.get("candidates", [])
+            if len(candidates) != 1 or candidates[0].get("finishReason") != "STOP":
+                raise AgentError("Gemini did not return a completed structured policy.")
+            parts = candidates[0].get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            self.returned_model = data.get("modelVersion")
+            usage = {
+                k: v
+                for k, v in data.get("usageMetadata", {}).items()
+                if isinstance(v, (int, float))
+            }
+            return json.loads(text), usage
         base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
         with httpx.Client(timeout=90) as client:
             response = client.post(
@@ -487,10 +564,7 @@ class LLMAgent(BaseAgent):
                     "messages": messages,
                     "stream": False,
                     "format": schema,
-                    "options": {
-                        "temperature": self.config.temperature,
-                        "num_predict": 2000,
-                    },
+                    "options": {**temperature, "num_predict": limit},
                 },
             )
             response.raise_for_status()
@@ -502,6 +576,41 @@ class LLMAgent(BaseAgent):
             key: data[key] for key in ("prompt_eval_count", "eval_count") if key in data
         }
         return json.loads(data["message"]["content"]), usage
+
+    def provider_schema(self, schema):
+        """Claude's native JSON subset omits constraints enforced by validate_policy.
+
+        Retain those constraints in descriptions and retain both schemas in the
+        audit. Modern adaptive-thinking models support native JSON output without
+        forcing a tool call, which is incompatible with some thinking modes.
+        """
+        if self.config.provider != "anthropic":
+            return schema
+        if isinstance(schema, list):
+            return [self.provider_schema(v) for v in schema]
+        if not isinstance(schema, dict):
+            return schema
+        unsupported = {
+            "minimum",
+            "maximum",
+            "minLength",
+            "maxLength",
+            "minItems",
+            "maxItems",
+        }
+        omitted = {k: v for k, v in schema.items() if k in unsupported}
+        result = {
+            k: self.provider_schema(v)
+            for k, v in schema.items()
+            if k not in unsupported
+        }
+        if omitted:
+            result["description"] = (
+                result.get("description", "")
+                + " Required constraints: "
+                + json.dumps(omitted, sort_keys=True)
+            ).strip()
+        return result
 
     def validate_policy(self, result: Any):
         expected = (
@@ -563,6 +672,11 @@ class LLMAgent(BaseAgent):
                 "provider": self.config.provider,
                 "model": self.config.model,
                 "temperature": self.config.temperature,
+                "max_output_tokens": self.config.max_output_tokens,
+                "credential_source": self._credential_sources.get(
+                    self.config.provider, "server"
+                ),
+                "provider_schema": self.provider_schema(schema),
                 "messages": messages,
                 "schema": schema,
                 "output": None,
@@ -613,6 +727,21 @@ _REGISTRY = {
 
 
 def make_agent(
-    config: AgentConfig, market: Any, rng: np.random.Generator, index: int = 0
+    config: AgentConfig,
+    market: Any,
+    rng: np.random.Generator,
+    index: int = 0,
+    *,
+    credentials=None,
+    credential_sources=None,
 ) -> BaseAgent:
+    if config.kind == "llm":
+        return LLMAgent(
+            config,
+            market,
+            rng,
+            index,
+            credentials=credentials,
+            credential_sources=credential_sources,
+        )
     return _REGISTRY[config.kind](config, market, rng, index)

@@ -51,6 +51,7 @@ const agentDefault = (name = "Firm A", kind = "exp3") => ({
   prompt:
     "Maximize your own cumulative profit. Choose prices using only the information provided.",
   temperature: 0.7,
+  max_output_tokens: 4096,
   output: "point",
   history: "raw",
   memory: 100,
@@ -114,6 +115,7 @@ const state = {
   priceMode: "prices",
   compare: new Set(),
   loading: true,
+  connectionBusy: null,
   error: null,
 };
 let polling = null,
@@ -156,7 +158,7 @@ const kinds = {
 const marketName = (c) =>
   c?.kind === "logit" ? "Differentiated logit" : "Homogeneous Bertrand";
 async function api(url, options) {
-  const r = await fetch(url, options);
+  const r = await fetch(url, { credentials: "same-origin", ...options });
   let d;
   try {
     d = await r.json();
@@ -186,6 +188,7 @@ function toast(msg) {
 function shell() {
   return `<aside class="sidebar"><div class="brand"><div class="brandmark"><i></i><i></i><i></i></div><span>econbench</span><small>β</small></div><div class="nav-caption">RESEARCH CONSOLE</div><nav class="nav" aria-label="Main navigation">${[
     ["workspace", "grid", "Workspace"],
+    ["connections", "shield", "Models & API keys"],
     ["experiments", "flask", "Experiments"],
     ["compare", "compare", "Compare"],
     ["methodology", "book", "Methodology"],
@@ -196,7 +199,7 @@ function shell() {
     )
     .join(
       "",
-    )}</nav><div class="sidebar-foot"><div class="research-label"><span class="dot"></span> Built for independent research</div><p>Grounded in the science of<br>algorithmic price competition.<br><a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener">Read the foundational paper ↗</a></p></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb">Research console <span>/</span><strong>${{ workspace: "Workspace", experiments: "Experiments", compare: "Compare studies", methodology: "Methodology" }[state.page]}</strong></div><div class="top-actions"><span class="environment"><span class="dot"></span> Sandbox environment</span><div class="avatar" title="Local research workspace">EB</div></div></header><main id="main">${content()}<footer class="footer"><span>EconBench · An open arena for pricing competition research</span><span><span class="dot"></span> Transparent methods. Auditable outcomes.</span></footer></main></div>`;
+    )}</nav><div class="sidebar-foot"><div class="research-label"><span class="dot"></span> Built for independent research</div><p>Grounded in the science of<br>algorithmic price competition.<br><a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener">Read the foundational paper ↗</a></p></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb">Research console <span>/</span><strong>${{ workspace: "Workspace", experiments: "Experiments", compare: "Compare studies", methodology: "Methodology", connections: "Models & API keys" }[state.page]}</strong></div><div class="top-actions"><span class="environment"><span class="dot"></span> Private browser workspace</span><div class="avatar" title="Local research workspace">EB</div></div></header><main id="main">${content()}<footer class="footer"><span>EconBench · An open arena for pricing competition research</span><span><span class="dot"></span> Transparent methods. Auditable outcomes.</span></footer></main></div>`;
 }
 function render() {
   chartEntries = [];
@@ -204,13 +207,14 @@ function render() {
   bindCharts();
 }
 function content() {
+  if (state.page === "connections") return connectionsPage();
   if (state.page === "experiments") return experimentsPage();
   if (state.page === "compare") return comparePage();
   if (state.page === "methodology") return methodology();
   return workspace();
 }
 function workspace() {
-  return `<div class="page-head"><div><p class="eyebrow">THE PRICING COMPETITION LABORATORY</p><h1>Put pricing agents to the test.</h1><p class="subtitle">Explore how deployment choices shape competition, prices, and consumer welfare.</p></div><button class="btn primary" data-action="design">${icon("plus")} Design experiment</button></div>${activePanel()}${state.tab !== "setup" && state.result ? studybar() : ""}<div class="tabs" role="tablist" aria-label="Workspace views">${[
+  return `<div class="page-head"><div><p class="eyebrow">THE PRICING COMPETITION LABORATORY</p><h1>Put pricing agents to the test.</h1><p class="subtitle">Explore how deployment choices shape competition, prices, and consumer welfare.</p></div><button class="btn primary" data-action="design">${icon("plus")} Design experiment</button></div>${activePanel()}<div class="study-steps"><button data-page="connections"><b>1</b> Connect models</button><span>→</span><button data-action="design"><b>2</b> Configure study</button><span>→</span><span><b>3</b> Run & inspect evidence</span></div>${state.example && state.tab === "overview" ? '<div class="notice baseline-notice">You are viewing a conventional-learner example. No LLM calls were made. Connect your models to run your own study.</div>' : ""}${state.tab !== "setup" && state.result ? studybar() : ""}<div class="tabs" role="tablist" aria-label="Workspace views">${[
     ["overview", "chart", "Results overview"],
     ["setup", "flask", "Experiment designer"],
     ["audit", "shield", "Decision log"],
@@ -431,7 +435,7 @@ function bindCharts() {
   }
 }
 function field(label, path, value, type = "number", hint = "", attrs = "") {
-  return `<div class="field ${type === "textarea" ? "wide" : ""}"><label for="${path}">${label}</label>${type === "textarea" ? `<textarea id="${path}" data-field="${path}" ${attrs}>${esc(value)}</textarea>` : `<input id="${path}" data-field="${path}" type="${type}" value="${esc(value ?? "")}" ${type === "number" ? 'step="any"' : ""} ${attrs}>`}${hint ? `<span class="hint">${hint}</span>` : ""}</div>`;
+  return `<div class="field ${type === "textarea" ? "wide" : ""}"><label for="${path}">${label}</label>${type === "textarea" ? `<textarea id="${path}" data-field="${path}" ${attrs}>${esc(value)}</textarea>` : `<input id="${path}" data-field="${path}" type="${type}" value="${esc(value ?? "")}" ${type === "number" && !/\bstep=/.test(attrs) ? 'step="any"' : ""} ${attrs}>`}${hint ? `<span class="hint">${hint}</span>` : ""}</div>`;
 }
 function select(label, path, value, options) {
   return `<div class="field"><label for="${path}">${label}</label><select id="${path}" data-field="${path}">${options.map(([v, l]) => `<option value="${v}" ${String(value) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
@@ -477,44 +481,51 @@ function setup() {
       [0.5, "Final 50%"],
       [1, "Full horizon"],
     ],
-  )}</div><p class="footnote">Statistical intervals use independent seed-level outcomes, never individual periods. One seed gives a trajectory, not a confidence interval.</p></section></div><aside class="setup-aside"><section class="panel aside-panel"><div class="panel-head"><h2>Deployment presets</h2></div><div class="panel-body"><p style="margin-top:0">Useful starting points, inspired by the paper’s deployment interfaces.</p><button class="preset" type="button" data-preset="pr1"><div><strong>P-R-1 · Rich history</strong><span>Two LLMs · point prices<br>Raw history · every period</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="ds25"><div><strong>D-S-25 · Blockwise learning</strong><span>Two LLMs · distributions<br>Own-profit summaries · every 25 periods</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="mixed"><div><strong>Mixed deployment</strong><span>P-R-1 meets D-S-25<br>Hold the base model constant</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="baseline"><div><strong>Conventional learners</strong><span>Exp3 vs UCB · no API key needed<br>Reproducible baseline experiment</span></div>${icon("arrow")}</button><p class="footnote">Presets are research starting points, not exact reproductions of the paper’s experiments.</p></div></section><section class="panel aside-panel"><div class="panel-head"><h2>Run manifest</h2></div><div class="panel-body"><div class="detail-row"><span>Participating firms</span><strong id="estimate-firms">${c.agents.length}</strong></div><div class="detail-row"><span>Independent seeds</span><strong id="estimate-seeds">${c.seeds.length}</strong></div><div class="detail-row"><span>Total model calls</span><strong id="estimate-calls">${calls.toLocaleString()}</strong></div><p class="estimate" id="estimate-caption">${calls ? "Provider calls may incur charges. Token usage depends on prompts, memory, and provider responses. No automatic model fallback." : "This configuration uses conventional learners only. No model API calls or model charges."}</p><div class="notice">Inspect your configuration before launching. Requests and structured responses are retained in the audit log.</div><div id="form-error" class="form-error" role="alert"></div><button type="submit" class="btn primary run-button" ${state.active && ["queued", "running", "cancelling"].includes(state.active.status) ? "disabled" : ""}>${icon("flask")} Run experiment ${icon("arrow")}</button></div></section><section class="panel aside-panel"><div class="panel-head"><h2>Model connections</h2></div><div class="panel-body"><p style="margin-top:0">Credentials stay on the server. Connection readiness is not a paid model preflight.</p>${providers()}</div></section></aside></div></form>`;
+  )}</div><p class="footnote">Statistical intervals use independent seed-level outcomes, never individual periods. One seed gives a trajectory, not a confidence interval.</p></section></div><aside class="setup-aside"><section class="panel aside-panel"><div class="panel-head"><h2>Deployment presets</h2></div><div class="panel-body"><p style="margin-top:0">Useful starting points, inspired by the paper’s deployment interfaces.</p><button class="preset" type="button" data-preset="pr1"><div><strong>P-R-1 · Rich history</strong><span>Two LLMs · point prices<br>Raw history · every period</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="ds25"><div><strong>D-S-25 · Blockwise learning</strong><span>Two LLMs · distributions<br>Own-profit summaries · every 25 periods</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="mixed"><div><strong>Mixed deployment</strong><span>P-R-1 meets D-S-25<br>Hold the base model constant</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="baseline"><div><strong>Conventional learners</strong><span>Exp3 vs UCB · no API key needed<br>Reproducible baseline experiment</span></div>${icon("arrow")}</button><p class="footnote">Presets are research starting points, not exact reproductions of the paper’s experiments.</p></div></section><section class="panel aside-panel"><div class="panel-head"><h2>Review & launch</h2></div><div class="panel-body"><div class="detail-row"><span>Participating firms</span><strong id="estimate-firms">${c.agents.length}</strong></div><div class="detail-row"><span>Independent seeds</span><strong id="estimate-seeds">${c.seeds.length}</strong></div><div class="detail-row"><span>Total model calls</span><strong id="estimate-calls">${calls.toLocaleString()}</strong></div><div id="credential-review">${credentialReview()}</div><p class="estimate" id="estimate-caption">${calls ? "Provider calls may incur charges. Token usage depends on prompts, memory, and provider responses. No automatic model fallback." : "This configuration uses conventional learners only. No model API calls or model charges."}</p><div class="notice">Inspect your configuration before launching. Requests and structured responses are retained in the audit log.</div><div id="form-error" class="form-error" role="alert"></div><button type="submit" class="btn primary run-button" ${state.active && ["queued", "running", "cancelling"].includes(state.active.status) ? "disabled" : ""}>${icon("flask")} Run experiment ${icon("arrow")}</button></div></section><section class="panel aside-panel"><div class="panel-head"><h2>Model connections</h2></div><div class="panel-body"><p style="margin-top:0">Connect your own OpenAI, Claude or Gemini key. Keys are temporary and separate from the experiment audit.</p>${providers()}<button type="button" class="btn" data-page="connections">Models & API keys ${icon("arrow")}</button></div></section></aside></div></form>`;
 }
 function agentEditor(a, i) {
   const p = `agents.${i}.`;
-  return `<div class="agent-editor"><div class="agent-editor-head"><div class="name-cell"><span class="color-dot" style="--c:${colors[i]}"></span>Firm ${String.fromCharCode(65 + i)}<span class="pill gray">${a.kind === "llm" ? `${a.output === "point" ? "P" : "D"}-${a.history === "raw" ? "R" : "S"}-${a.interval}` : "Baseline learner"}</span></div><button type="button" class="btn ghost danger" data-remove-agent="${i}" ${state.config.agents.length <= 2 ? "disabled" : ""} aria-label="Remove firm ${i + 1}">${icon("trash")}</button></div><div class="agent-editor-body"><div class="fields two">${field("Firm name", p + "name", a.name, "text", "", 'required maxlength="80"')}${select("Decision engine", p + "kind", a.kind, Object.entries(kinds))}${
-    a.kind === "llm"
-      ? `${select("Provider", p + "provider", a.provider, [
-          ["openai", "OpenAI"],
-          ["openai_compatible", "OpenAI-compatible endpoint"],
-          ["anthropic", "Anthropic"],
-          ["ollama", "Ollama (local)"],
-        ])}${field("Exact model identifier", p + "model", a.model, "text", "", "required")}${select(
-          "Output representation",
-          p + "output",
-          a.output,
-          [
-            ["point", "Point price (continuous)"],
-            ["distribution", "Distribution over price grid"],
-          ],
-        )}${select("History representation", p + "history", a.history, [
-          ["raw", "Raw period-level observations"],
-          ["summary", "Per-price payoff summaries"],
-        ])}${field("Decision interval", p + "interval", a.interval, "number", "Periods between model calls", 'min="1" max="500" step="1" required')}${field("History window", p + "memory", a.memory, "number", "Maximum recent periods observed", 'min="1" max="500" step="1" required')}${field("Temperature", p + "temperature", a.temperature, "number", "Provider support can vary", 'min="0" max="2" required')}${field("Objective and instructions", p + "prompt", a.prompt, "textarea", "Market rules and the selected information interface are added by the harness.", 'required maxlength="12000"')}`
-      : ""
-  }${["exp3", "q_learning"].includes(a.kind) ? field("Exploration probability", p + "exploration", a.exploration, "number", "Uniform exploration mass", 'min="0.001" max="1" required') : ""}${["exp3", "q_learning"].includes(a.kind) ? field("Learning rate", p + "learning_rate", a.learning_rate, "number", "", 'min="0.001" max="1" required') : ""}${a.kind === "q_learning" ? field("Discount factor", p + "discount", a.discount, "number", "", 'min="0" max="0.999" required') : ""}${a.kind === "fixed" ? field("Fixed price", p + "fixed_price", a.fixed_price ?? state.config.market.price_ceiling, "number", "Held throughout the experiment", "required") : ""}</div><div class="check-row">${toggle("Observe rival prices", p + "observe_rivals", a.observe_rivals)}${a.kind === "llm" ? toggle("Retain language memory", p + "persistent_memory", a.persistent_memory) : ""}</div>${a.kind === "regret_matching" ? '<p class="footnote">Full-information regret matching requires observed rival prices and knowledge of the market payoff rule.</p>' : ""}${a.kind === "q_learning" ? '<p class="footnote">Independent tabular learner, not a reproduction of the paper’s PPO agent.</p>' : ""}</div></div>`;
+  const identity = `${field("Firm name", p + "name", a.name, "text", "", 'required maxlength="80"')}${select("Decision engine", p + "kind", a.kind, Object.entries(kinds))}`;
+  let controls = "";
+  if (a.kind === "llm") {
+    controls = `<div class="fields two">${identity}${select(
+      "Provider",
+      p + "provider",
+      a.provider,
+      [
+        ["openai", "OpenAI"],
+        ["anthropic", "Anthropic Claude"],
+        ["gemini", "Google Gemini"],
+        ["openai_compatible", "Shared compatible endpoint"],
+        ["ollama", "Shared Ollama"],
+      ],
+    )}${field("Exact model identifier", p + "model", a.model, "text", "Use a model available to this API key.", "required")}${field("Objective and instructions", p + "prompt", a.prompt, "textarea", "EconBench adds market rules and only the information this firm may observe.", 'required maxlength="12000"')}</div><div class="agent-connection"><span>${esc(providerNames[a.provider])} · ${esc(connectionLabel(a.provider))}</span><button type="button" class="btn ghost" data-page="connections">Manage key</button></div><details class="deployment-options"><summary>Information & decision settings <span>${a.output === "point" ? "P" : "D"}-${a.history === "raw" ? "R" : "S"}-${a.interval} · ${a.memory} periods of history · rival prices ${a.observe_rivals ? "visible" : "hidden"}</span></summary><div class="fields two">${select(
+      "Output representation",
+      p + "output",
+      a.output,
+      [
+        ["point", "Point price (continuous)"],
+        ["distribution", "Distribution over price grid"],
+      ],
+    )}${select("History representation", p + "history", a.history, [
+      ["raw", "Raw period-level observations"],
+      ["summary", "Per-price payoff summaries"],
+    ])}${field("Decision interval", p + "interval", a.interval, "number", "Periods between model calls", 'min="1" max="500" step="1" required')}${field("History window", p + "memory", a.memory, "number", "Maximum recent periods observed", 'min="1" max="500" step="1" required')}${field("Temperature (optional)", p + "temperature", a.temperature, "number", "Empty = provider default. New Claude and Gemini models require this.", `min="0" max="${a.provider === "anthropic" ? 1 : 2}"`)}${field("Maximum output tokens", p + "max_output_tokens", a.max_output_tokens ?? 4096, "number", "Output budget per call, including any model thinking", 'min="256" max="32768" step="1" required')}</div><div class="check-row">${toggle("Observe rival prices", p + "observe_rivals", a.observe_rivals)}${toggle("Retain language memory", p + "persistent_memory", a.persistent_memory)}</div></details>`;
+  } else {
+    controls = `<div class="fields two">${identity}${["exp3", "q_learning"].includes(a.kind) ? field("Exploration probability", p + "exploration", a.exploration, "number", "Uniform exploration mass", 'min="0.001" max="1" required') : ""}${["exp3", "q_learning"].includes(a.kind) ? field("Learning rate", p + "learning_rate", a.learning_rate, "number", "", 'min="0.001" max="1" required') : ""}${a.kind === "q_learning" ? field("Discount factor", p + "discount", a.discount, "number", "", 'min="0" max="0.999" required') : ""}${a.kind === "fixed" ? field("Fixed price", p + "fixed_price", a.fixed_price ?? state.config.market.price_ceiling, "number", "Held throughout the experiment", "required") : ""}</div><div class="check-row">${toggle("Observe rival prices", p + "observe_rivals", a.observe_rivals)}</div>${a.kind === "regret_matching" ? '<p class="footnote">Full-information regret matching requires visible rival prices and knowledge of the payoff rule.</p>' : ""}${a.kind === "q_learning" ? '<p class="footnote">Independent tabular learner; does not reproduce the paper’s PPO agent.</p>' : ""}`;
+  }
+  return `<div class="agent-editor"><div class="agent-editor-head"><div class="name-cell"><span class="color-dot" style="--c:${colors[i]}"></span>Firm ${String.fromCharCode(65 + i)}<span class="pill gray">${a.kind === "llm" ? "LLM deployment" : "Baseline learner"}</span></div><button type="button" class="btn ghost danger" data-remove-agent="${i}" ${state.config.agents.length <= 2 ? "disabled" : ""} aria-label="Remove firm ${i + 1}">${icon("trash")}</button></div><div class="agent-editor-body">${controls}</div></div>`;
 }
+
 function providers() {
-  const data = state.status?.providers || state.status?.provider_status || {};
-  return ["openai", "openai_compatible", "anthropic", "ollama"]
-    .map((p) => {
-      let v = Array.isArray(data)
-        ? data.find((x) => x.provider === p)
-        : data[p];
-      let ready = v === true || v?.ready || v?.available || v === "ready";
-      return `<div class="provider"><span>${{ openai: "OpenAI", openai_compatible: "OpenAI-compatible", anthropic: "Anthropic", ollama: "Ollama" }[p]}</span><span class="provider-status ${ready ? "ready" : "missing"}">${ready ? "● Configured" : "○ Not configured"}</span></div>`;
-    })
+  return ["openai", "anthropic", "gemini"]
+    .map(
+      (p) =>
+        `<div class="provider"><span>${esc(providerNames[p])}</span><span class="provider-status ${connection(p).ready ? "ready" : "missing"}">${esc(connectionLabel(p))}</span></div>`,
+    )
     .join("");
 }
+
 function audit() {
   const r = state.result;
   if (!r)
@@ -525,12 +536,12 @@ function audit() {
   return `<div class="panel audit"><div class="panel-head"><div><h2>Reproducible decision records</h2><p>Exact configuration and structured model interactions. API credentials are never included.</p></div><button class="btn" data-action="export-json">${icon("download")} Export audit</button></div><div class="panel-body"><div class="notice">${calls.length ? `${calls.length} model interactions logged across ${r.runs.length} independent seeds.` : "This experiment used conventional learners. No LLM calls were made."} Saved response text is a decision artifact; it is not access to a model’s private reasoning.</div></div><details><summary>Experiment configuration</summary><pre>${esc(JSON.stringify(r.config, null, 2))}</pre></details><details><summary>Benchmark calculations and provenance</summary><pre>${esc(JSON.stringify({ benchmarks: r.benchmarks, provenance: r.provenance }, null, 2))}</pre></details>${calls.map((c, i) => `<details><summary>Call ${i + 1} · seed ${c.seed} · ${esc(c.agent || c.agent_name || c.name || c.model || "model")} · period ${c.period ?? c.intervention_period ?? "—"}</summary><pre>${esc(JSON.stringify(c, null, 2))}</pre></details>`).join("")}</div>`;
 }
 function experimentsPage() {
-  return `<div class="page-head"><div><p class="eyebrow">EXPERIMENT LIBRARY</p><h1>Build a body of evidence.</h1><p class="subtitle">Revisit your experiments, inspect their full manifests, and compare outcomes.</p></div><button class="btn primary" data-action="design">${icon("plus")} New experiment</button></div><div class="button-row" style="margin-bottom:20px"><button class="btn" data-action="refresh-experiments">${icon("refresh")} Refresh library</button><button class="btn" data-page="compare">${icon("compare")} Compare selected (${state.compare.size})</button></div>${state.experiments.length ? state.experiments.map((e) => experimentCard(e)).join("") : `<div class="panel empty">${icon("flask")}<h2>A clean slate for your research.</h2><p>Launched experiments appear here. The built-in baseline example is not a saved study.</p><button class="btn primary" data-action="design">Design your first experiment ${icon("arrow")}</button></div>`}`;
+  return `<div class="page-head"><div><p class="eyebrow">EXPERIMENT LIBRARY</p><h1>Build a body of evidence.</h1><p class="subtitle">Your new studies are private to this browser. Export important evidence before clearing cookies.</p></div><button class="btn primary" data-action="design">${icon("plus")} New experiment</button></div><div class="button-row" style="margin-bottom:20px"><button class="btn" data-action="refresh-experiments">${icon("refresh")} Refresh library</button><button class="btn" data-page="compare">${icon("compare")} Compare selected (${state.compare.size})</button></div>${state.experiments.length ? state.experiments.map((e) => experimentCard(e)).join("") : `<div class="panel empty">${icon("flask")}<h2>A clean slate for your research.</h2><p>Launched experiments appear here. The built-in baseline example is not a saved study.</p><button class="btn primary" data-action="design">Design your first experiment ${icon("arrow")}</button></div>`}`;
 }
 function experimentCard(e) {
   const c = e.config || {},
     done = e.status === "completed";
-  return `<article class="experiment-card"><div><h3>${esc(c.name || e.name || "Untitled experiment")} <span class="pill ${done ? "" : "gray"}">${esc(e.status)}</span></h3><p>${c.market ? marketName(c.market) : ""} · ${c.agents?.length ?? "—"} firms · ${c.periods ?? "—"} periods · ${c.seeds?.length ?? "—"} seeds<br>${e.created_at ? esc(new Date(e.created_at).toLocaleString()) : esc(e.id)}</p></div><div class="button-row">${done ? `<label class="compare-check"><input type="checkbox" data-compare-id="${esc(e.id)}" ${state.compare.has(e.id) ? "checked" : ""}>Compare</label>` : ""}<button class="btn" data-open="${esc(e.id)}">${done ? "View results" : "Inspect run"} ${icon("arrow")}</button></div></article>`;
+  return `<article class="experiment-card"><div><h3>${esc(c.name || e.name || "Untitled experiment")} <span class="pill ${done ? "" : "gray"}">${esc(e.status)}</span> ${e.visibility === "shared_legacy" ? '<span class="pill gray">Older shared study</span>' : ""}</h3><p>${c.market ? marketName(c.market) : ""} · ${c.agents?.length ?? "—"} firms · ${c.periods ?? "—"} periods · ${c.seeds?.length ?? "—"} seeds<br>${e.created_at ? esc(new Date(e.created_at).toLocaleString()) : esc(e.id)}</p></div><div class="button-row">${done ? `<label class="compare-check"><input type="checkbox" data-compare-id="${esc(e.id)}" ${state.compare.has(e.id) ? "checked" : ""}>Compare</label>` : ""}<button class="btn" data-open="${esc(e.id)}">${done ? "View results" : "Inspect run"} ${icon("arrow")}</button></div></article>`;
 }
 function comparePage() {
   const selected = state.experiments.filter((e) => state.compare.has(e.id));
@@ -751,6 +762,12 @@ async function launch() {
   const err = $("#form-error");
   if (err) err.innerHTML = "";
   try {
+    await refreshStatus();
+    const missing = pendingProviders();
+    if (missing.length)
+      throw Error(
+        `Connect ${missing.map((p) => providerNames[p]).join(", ")} in Models & API keys before running this study.`,
+      );
     const c = state.config;
     if (!c.seeds.length || c.seeds.some((x) => !Number.isInteger(x)))
       throw Error("Enter comma-separated integer seeds.");
@@ -904,6 +921,10 @@ document.addEventListener("click", async (ev) => {
   if (!b) return;
   if (b.dataset.page) {
     state.page = b.dataset.page;
+    if (state.page === "connections")
+      refreshStatus()
+        .then(render)
+        .catch((e) => toast(e.message));
     if (state.page === "compare") loadComparisons();
     render();
     return;
@@ -944,7 +965,14 @@ document.addEventListener("click", async (ev) => {
     openExperiment(b.dataset.open);
     return;
   }
+  if (b.dataset.forgetProvider) {
+    forgetKeys(b.dataset.forgetProvider);
+    return;
+  }
   switch (b.dataset.action) {
+    case "forget-all-keys":
+      forgetKeys();
+      break;
     case "design":
       state.page = "workspace";
       state.tab = "setup";
@@ -1050,6 +1078,11 @@ document.addEventListener("change", async (ev) => {
     let v =
       e.dataset.field === "evaluation_fraction" ? Number(e.value) : e.value;
     setPath(e.dataset.field, v);
+    if (/\.provider$/.test(e.dataset.field)) {
+      const a = state.config.agents[Number(e.dataset.field.split(".")[1])];
+      if (providerDefaults[a.provider])
+        Object.assign(a, providerDefaults[a.provider]);
+    }
     if (/\.kind$/.test(e.dataset.field)) {
       const i = Number(e.dataset.field.split(".")[1]);
       const a = state.config.agents[i];
@@ -1062,11 +1095,135 @@ document.addEventListener("change", async (ev) => {
   }
 });
 document.addEventListener("submit", (ev) => {
+  if (ev.target.dataset.connectionForm) {
+    ev.preventDefault();
+    attachKey(ev.target);
+    return;
+  }
   if (ev.target.id === "experiment-form") {
     ev.preventDefault();
     launch();
   }
 });
+const providerNames = {
+  openai: "OpenAI",
+  anthropic: "Anthropic Claude",
+  gemini: "Google Gemini",
+  openai_compatible: "Shared compatible endpoint",
+  ollama: "Shared Ollama",
+};
+const providerDefaults = {
+  openai: { model: "gpt-4.1-mini", temperature: 0.7 },
+  anthropic: { model: "claude-sonnet-5-5", temperature: null },
+  gemini: { model: "gemini-3.8-flash", temperature: null },
+};
+const keyLinks = {
+  openai: "https://platform.openai.com/api-keys",
+  anthropic: "https://platform.claude.com/settings/keys",
+  gemini: "https://aistudio.google.com/api-keys",
+};
+function connection(p) {
+  return state.status?.providers?.[p] || { ready: false, source: "none" };
+}
+function connectionLabel(p) {
+  const c = connection(p);
+  return c.source === "personal"
+    ? "Your API key"
+    : c.source === "server"
+      ? "Shared server account"
+      : "Not connected";
+}
+function neededProviders() {
+  return [
+    ...new Set(
+      state.config.agents
+        .filter((a) => a.kind === "llm")
+        .map((a) => a.provider),
+    ),
+  ];
+}
+function pendingProviders() {
+  return neededProviders().filter((p) => !connection(p).ready);
+}
+function privateTransport() {
+  return (
+    location.protocol === "https:" ||
+    ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname)
+  );
+}
+async function refreshStatus() {
+  state.status = await api("/api/status");
+}
+function credentialReview() {
+  const ps = neededProviders();
+  return ps.length
+    ? `<div class="credential-review"><strong>Accounts billed for this study</strong>${ps.map((p) => `<div class="provider"><span>${esc(providerNames[p])}</span><span class="provider-status ${connection(p).ready ? "ready" : "missing"}">${esc(connectionLabel(p))}</span></div>`).join("")}<button class="btn ghost" type="button" data-page="connections">Manage API keys ${icon("arrow")}</button></div>`
+    : '<p class="footnote">No API keys required for these conventional learners.</p>';
+}
+function connectionsPage() {
+  const attached = ["openai", "anthropic", "gemini"].filter(
+    (p) => connection(p).attached,
+  );
+  return `<div class="page-head"><div><p class="eyebrow">PERSONAL MODEL CONNECTIONS</p><h1>Bring your own model accounts.</h1><p class="subtitle">Connect once, then compare OpenAI, Claude and Gemini in the same pricing market.</p></div><button class="btn primary" data-action="design">Configure a study ${icon("arrow")}</button></div><div class="connection-explainer"><div><span class="step-label">1 / Connect</span><h3>Your key pays for your calls.</h3><p>Use a developer API key from the selected provider. A ChatGPT, Claude or Gemini chat subscription is not an API key.</p></div><div><span class="step-label">2 / Configure</span><h3>Choose the complete deployment.</h3><p>Set the model, prompt, information access, memory and decision interval separately for each firm.</p></div><div><span class="step-label">3 / Review & run</span><h3>Check the call count first.</h3><p>Keys are attached without making a provider call. The first experiment validates model access and may incur charges.</p></div></div>${!privateTransport() ? '<div class="notice error">Personal API keys require HTTPS. Open the secure hosted URL, or use a local SSH-forwarded address.</div>' : ""}<div class="connection-grid">${[
+    "openai",
+    "anthropic",
+    "gemini",
+  ]
+    .map((p) => {
+      const c = connection(p);
+      return `<section class="panel connection-card"><div class="panel-head"><div><h2>${providerNames[p]}</h2><p>${p === "anthropic" ? "Claude developer API" : p === "gemini" ? "Gemini Developer API" : "OpenAI developer API"}</p></div><span class="pill ${c.attached ? "" : "gray"}">${c.attached ? "Key attached" : "No personal key"}</span></div><div class="panel-body">${c.attached ? `<p class="connection-state">Available for new runs until <strong>${esc(new Date(c.expires_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</strong>. Model access is unverified.</p>` : `<p class="connection-state">${c.source === "server" ? "A shared server account is available. Add your key to use your own billing account instead." : "Add your own key to run this provider."}</p>`}<form data-connection-form="${p}" autocomplete="off"><label class="key-label" for="personal-key-${p}">${c.attached ? "Replace personal API key" : "Developer API key"}</label><input id="personal-key-${p}" name="api_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste a developer API key" required minlength="8" maxlength="4096" ${!privateTransport() ? "disabled" : ""}><div class="button-row"><button type="submit" class="btn primary" ${state.connectionBusy || !privateTransport() ? "disabled" : ""}>${state.connectionBusy === p ? "Connecting…" : c.attached ? "Replace key" : "Connect key"}</button>${c.attached ? `<button type="button" class="btn danger" data-forget-provider="${p}">Forget key</button>` : ""}<a href="${keyLinks[p]}" target="_blank" rel="noopener" class="key-link">Get an API key ↗</a></div><p class="connection-error" role="alert" data-connection-error="${p}"></p></form></div></section>`;
+    })
+    .join(
+      "",
+    )}</div><section class="panel connection-privacy"><h2>What happens to your key?</h2><p>It is sent over HTTPS to this EconBench server and used only to contact the selected provider. The application holds it in memory for one hour for new runs. Keys are never saved in experiment files, the database, browser storage or audit exports. Restarting the server forgets them.</p><p>Active runs retain their key until completion or cancellation. <strong>Forget key</strong> also requests cancellation of your runs using that key; a provider call already in progress may finish and be charged. Replacing a key affects new runs. You must trust the operator of this server, who controls its runtime memory.</p><p>Your new studies are private to this browser identity. Export important evidence before clearing cookies or moving to another browser. An inactive browser identity expires after 30 days. This does not create a named institutional account.</p><div class="button-row"><button type="button" class="btn danger" data-action="forget-all-keys" ${!attached.length ? "disabled" : ""}>Forget all keys & stop my model runs</button><span class="footnote">${state.status?.shared_server_keys_enabled ? "Shared server accounts are explicitly enabled by the operator. Your attached key takes precedence." : "Shared server API keys are disabled. Personal-key failures never fall back to another account."}</span></div></section>`;
+}
+async function attachKey(form) {
+  const p = form.dataset.connectionForm;
+  const input = form.elements.namedItem("api_key");
+  let key = input.value;
+  input.value = "";
+  const error = form.querySelector('[role="alert"]');
+  error.textContent = "";
+  state.connectionBusy = p;
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    if (!privateTransport())
+      throw Error("Open this site over HTTPS before supplying a key.");
+    const result = await api("/api/credentials", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: p, api_key: key }),
+    });
+    key = "";
+    state.status = { ...state.status, providers: result.providers };
+    state.connectionBusy = null;
+    render();
+    toast(`${providerNames[p]} key attached. No provider call was made.`);
+  } catch (e) {
+    key = "";
+    state.connectionBusy = null;
+    button.disabled = false;
+    error.textContent = e.message;
+  }
+}
+async function forgetKeys(provider) {
+  try {
+    const r = await api("/api/credentials" + (provider ? "/" + provider : ""), {
+      method: "DELETE",
+    });
+    state.status = { ...state.status, providers: r.providers };
+    render();
+    toast(
+      r.cancellation_requests
+        ? "Keys forgotten; cancellation requested for your associated model runs."
+        : "Personal API keys forgotten.",
+    );
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 render();
 const initial = await Promise.allSettled([
   api("/api/example"),

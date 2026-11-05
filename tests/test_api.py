@@ -13,7 +13,7 @@ from econbench.storage import Store
 
 def client_for(tmp_path):
     api.store = Store(tmp_path)
-    return TestClient(api.app)
+    return TestClient(api.app, base_url="https://testserver")
 
 
 def await_job(client, job_id):

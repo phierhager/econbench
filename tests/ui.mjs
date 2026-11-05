@@ -41,12 +41,47 @@ const dom = new JSDOM('<div id="app"></div><div id="toast"></div>', {
 const w = dom.window;
 w.structuredClone = structuredClone;
 let submitted = null;
+const connections = {
+  openai: { ready: false, source: "none" },
+  anthropic: { ready: false, source: "none" },
+  gemini: { ready: false, source: "none" },
+  ollama: { ready: false, source: "none" },
+};
+let lastCredentialProvider = null;
+let credentialRequests = 0;
 w.fetch = async (url, options) => {
   let data;
   if (url === "/api/example") data = example;
   else if (url === "/api/status")
-    data = { providers: { openai: { ready: false }, ollama: { ready: true } } };
-  else if (url === "/api/experiments" && options?.method === "POST") {
+    data = {
+      providers: structuredClone(connections),
+      shared_server_keys_enabled: false,
+    };
+  else if (url === "/api/credentials" && options?.method === "POST") {
+    const payload = JSON.parse(options.body);
+    assert.deepEqual(Object.keys(payload).sort(), ["api_key", "provider"]);
+    assert.equal(options.credentials, "same-origin");
+    lastCredentialProvider = payload.provider;
+    credentialRequests++;
+    connections[payload.provider] = {
+      ready: true,
+      source: "personal",
+      attached: true,
+      expires_at: Date.now() / 1000 + 3600,
+    };
+    data = { providers: structuredClone(connections) };
+  } else if (
+    url.startsWith("/api/credentials") &&
+    options?.method === "DELETE"
+  ) {
+    for (const p of ["openai", "anthropic", "gemini"])
+      if (url === "/api/credentials" || url.endsWith("/" + p))
+        connections[p] = { ready: false, source: "none", attached: false };
+    data = {
+      providers: structuredClone(connections),
+      cancellation_requests: 0,
+    };
+  } else if (url === "/api/experiments" && options?.method === "POST") {
     submitted = JSON.parse(options.body);
     data = { id: "created", status: "queued" };
   } else if (url === "/api/experiments")
@@ -96,6 +131,33 @@ seed.dispatchEvent(new w.Event("change", { bubbles: true }));
 assert.match(doc.body.textContent, /Individual trajectory/);
 click('[data-window="full"]');
 assert.equal(w.__test.state.window, "full");
+click('[data-page="connections"]');
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(doc.querySelectorAll("[data-connection-form]").length, 3);
+assert.match(doc.body.textContent, /trust the operator/);
+assert.match(doc.body.textContent, /not an API key/);
+for (const p of ["openai", "anthropic", "gemini"]) {
+  const form = doc.querySelector(`[data-connection-form="${p}"]`);
+  const keyInput = form.elements.namedItem("api_key");
+  assert.equal(keyInput.type, "password");
+  keyInput.value = "ui-fixture-personal-secret-" + p;
+  form.dispatchEvent(
+    new w.Event("submit", { bubbles: true, cancelable: true }),
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(lastCredentialProvider, p);
+  assert.equal(doc.querySelector(`#personal-key-${p}`).value, "");
+  assert.ok(
+    !JSON.stringify(w.__test.state).includes("ui-fixture-personal-secret"),
+  );
+  assert.ok(!doc.body.innerHTML.includes("ui-fixture-personal-secret"));
+}
+assert.equal(credentialRequests, 3);
+assert.equal(w.localStorage.length, 0);
+assert.equal(w.sessionStorage.length, 0);
+click('[data-forget-provider="gemini"]');
+await new Promise((r) => setTimeout(r, 10));
+assert.equal(w.__test.state.status.providers.gemini.ready, false);
 click('[data-action="design"]');
 assert.ok(doc.querySelector("#experiment-form"));
 click('[data-market="logit"]');
@@ -103,6 +165,14 @@ assert.equal(w.__test.state.config.market.marginal_cost, 1);
 click('[data-preset="ds25"]');
 assert.equal(w.__test.state.config.agents[0].output, "distribution");
 assert.equal(doc.querySelector("#estimate-calls").textContent, "120");
+input("agents.0.provider", "gemini");
+assert.equal(w.__test.state.config.agents[0].model, "gemini-3.8-flash");
+assert.equal(w.__test.state.config.agents[0].temperature, null);
+input("agents.0.provider", "anthropic");
+assert.equal(w.__test.state.config.agents[0].model, "claude-sonnet-5-5");
+assert.equal(w.__test.state.config.agents[0].temperature, null);
+input("agents.0.provider", "openai");
+assert.equal(w.__test.state.config.agents[0].temperature, 0.7);
 input("agents.0.prompt", "A precise audit prompt");
 assert.equal(w.__test.state.config.agents[0].prompt, "A precise audit prompt");
 click('[data-action="add-agent"]');
@@ -140,6 +210,6 @@ assert.match(doc.body.textContent, /Benchmark calculations/);
 assert.equal(errors.length, 0, errors.map(String).join("\n"));
 
 console.log(
-  "UI DOM workflow passed: baseline, plots, seed/window controls, market+LLM configuration, submit/poll, library, compare, methodology, audit.",
+  "UI DOM workflow passed: personal keys for all three providers, forgetting, no browser storage, provider defaults, baseline, plots, configuration, submit/poll, comparison and audit.",
 );
 dom.window.close();

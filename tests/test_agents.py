@@ -290,16 +290,14 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaises(AgentError):
                 learner._request(learner.messages([], 1), learner.response_schema())
 
-    def test_anthropic_requires_forced_single_policy_tool(self):
+    def test_anthropic_native_json_supports_thinking_models(self):
         learner = agent(provider="anthropic")
-        block = SimpleNamespace(
-            type="tool_use",
-            name="submit_price_policy",
-            input={"price": 0.2, "memory": ""},
-        )
+        block = SimpleNamespace(type="text", text='{"price":0.2,"memory":""}')
         create = MagicMock(
             return_value=SimpleNamespace(
-                content=[block], stop_reason="tool_use", usage={"input_tokens": 3}
+                content=[SimpleNamespace(type="thinking"), block],
+                stop_reason="end_turn",
+                usage={"input_tokens": 3},
             )
         )
         learner._client = SimpleNamespace(messages=SimpleNamespace(create=create))
@@ -311,12 +309,15 @@ class DeploymentTests(unittest.TestCase):
                 learner.messages([], 1), learner.response_schema()
             )
             self.assertEqual(result["price"], 0.2)
-            self.assertEqual(
-                create.call_args.kwargs["tool_choice"],
-                {"type": "tool", "name": "submit_price_policy"},
+            wire = create.call_args.kwargs["output_config"]["format"]
+            self.assertEqual(wire["type"], "json_schema")
+            self.assertNotIn("minimum", wire["schema"]["properties"]["price"])
+            self.assertIn(
+                "minimum", wire["schema"]["properties"]["price"]["description"]
             )
+            self.assertNotIn("tool_choice", create.call_args.kwargs)
             create.return_value = SimpleNamespace(
-                content=[block, block], stop_reason="tool_use"
+                content=[block], stop_reason="max_tokens"
             )
             with self.assertRaises(AgentError):
                 learner._request(learner.messages([], 1), learner.response_schema())

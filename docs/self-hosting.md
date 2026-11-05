@@ -56,14 +56,12 @@ export ECONBENCH_REQUIRE_AUTH=true
 export ECONBENCH_USERNAME=econbench
 read -r -s -p 'Choose a workspace password: ' ECONBENCH_PASSWORD
 export ECONBENCH_PASSWORD
-read -r -s -p 'OpenAI API key (empty for conventional learners): ' OPENAI_API_KEY
-export OPENAI_API_KEY
 .venv/bin/econbench serve --host 127.0.0.1 --port 8000
 ```
 
 Use the repository's actual path if it is not `$HOME/econbench`. Other model
 providers use the variables listed in the [README](../README.md#connect-a-model).
-No credentials are required for conventional-learner experiments. An empty
+Visitors can attach their own OpenAI, Claude or Gemini keys through **Models & API keys**. No provider credentials are required for conventional-learner experiments. Shared server credentials require explicit opt-in; see the [personal-key guide](personal-api-keys.md). An empty
 workspace password fails closed because authentication is required.
 
 With `tmux`, press **Ctrl+B**, then **D** to detach. Reconnect with
@@ -101,7 +99,7 @@ For a stable arena, ask chair IT to route a university HTTPS hostname to the
 application. If its reverse proxy runs on the same server, the target is
 `http://127.0.0.1:8000`. If the gateway runs elsewhere, IT must provide an
 approved path to the backend. Preserve the public `Host` header so EconBench's
-same-origin request checks work, and retain the workspace authentication.
+same-origin request checks work, and retain the workspace authentication. Forward the HTTPS protocol and configure only the actual gateway addresses in Uvicorn’s `FORWARDED_ALLOW_IPS`, so remote personal keys are accepted only over verified HTTPS.
 
 A useful request to IT is:
 

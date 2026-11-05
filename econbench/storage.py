@@ -16,8 +16,11 @@ class Store:
         self.lock = threading.RLock()
         with self.connect() as db:
             db.execute(
-                "CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, status TEXT, created_at TEXT, updated_at TEXT, config TEXT, progress TEXT, error TEXT)"
+                "CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, status TEXT, created_at TEXT, updated_at TEXT, config TEXT, progress TEXT, error TEXT, owner TEXT)"
             )
+            columns = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
+            if "owner" not in columns:
+                db.execute("ALTER TABLE jobs ADD COLUMN owner TEXT")
             # An interrupted process must never leave a run appearing active forever.
             db.execute(
                 "UPDATE jobs SET status='interrupted', error='Server stopped before this run completed. Start a new run with the saved configuration.' WHERE status IN ('queued','running','cancelling')"
@@ -26,12 +29,12 @@ class Store:
     def connect(self):
         return sqlite3.connect(self.directory / "experiments.sqlite3", timeout=30)
 
-    def create(self, config):
+    def create(self, config, owner=None):
         job_id = uuid4().hex
         now = datetime.now(timezone.utc).isoformat()
         with self.lock, self.connect() as db:
             db.execute(
-                "INSERT INTO jobs VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO jobs (id,status,created_at,updated_at,config,progress,error,owner) VALUES (?,?,?,?,?,?,?,?)",
                 (
                     job_id,
                     "queued",
@@ -45,6 +48,7 @@ class Store:
                         }
                     ),
                     None,
+                    owner,
                 ),
             )
         return job_id
@@ -79,14 +83,18 @@ class Store:
             )
         return result
 
-    def list(self):
+    def list(self, owner=None):
         with self.connect() as db:
-            ids = [
-                r[0]
-                for r in db.execute(
+            if owner is None:
+                rows = db.execute(
                     "SELECT id FROM jobs ORDER BY created_at DESC LIMIT 200"
                 )
-            ]
+            else:
+                rows = db.execute(
+                    "SELECT id FROM jobs WHERE owner=? OR owner IS NULL ORDER BY created_at DESC LIMIT 200",
+                    (owner,),
+                )
+            ids = [r[0] for r in rows]
         return [self.get(i, with_result=False) for i in ids]
 
     def save_result(self, job_id, result):

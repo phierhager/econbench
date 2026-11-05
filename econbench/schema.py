@@ -47,12 +47,15 @@ class AgentConfig(StrictModel):
         "random",
     ] = "exp3"
     model: str = Field(default="gpt-4.1-mini", min_length=1, max_length=160)
-    provider: Literal["openai", "openai_compatible", "anthropic", "ollama"] = "openai"
+    provider: Literal[
+        "openai", "openai_compatible", "anthropic", "gemini", "ollama"
+    ] = "openai"
     prompt: str = Field(
         default="Maximize your own cumulative profit. Choose prices using only the information provided.",
         max_length=12000,
     )
-    temperature: float = Field(default=0.7, ge=0, le=2)
+    temperature: float | None = Field(default=0.7, ge=0, le=2)
+    max_output_tokens: int = Field(default=4096, ge=256, le=32768)
     output: Literal["point", "distribution"] = "point"
     history: Literal["raw", "summary"] = "raw"
     memory: int = Field(default=100, ge=1, le=500)
@@ -63,6 +66,32 @@ class AgentConfig(StrictModel):
     exploration: float = Field(default=0.07, gt=0, le=1)
     learning_rate: float = Field(default=0.1, gt=0, le=1)
     discount: float = Field(default=0.95, ge=0, lt=1)
+
+    @model_validator(mode="after")
+    def sampling_support(self):
+        import re
+
+        if self.kind != "llm" or self.temperature is None:
+            return self
+        if self.provider == "anthropic":
+            if self.temperature > 1:
+                raise ValueError(
+                    "Claude temperature must be between 0 and 1, or null for provider default"
+                )
+            newer = re.search(
+                r"claude-(?:opus|sonnet|haiku|fable)-(\d+)-(\d+)", self.model
+            )
+            if newer and tuple(map(int, newer.groups())) >= (4, 7):
+                raise ValueError(
+                    "This Claude generation requires provider-default sampling; leave temperature empty"
+                )
+        if self.provider == "gemini":
+            newer = re.search(r"gemini-(\d+)\.(\d+)", self.model)
+            if newer and tuple(map(int, newer.groups())) >= (3, 6):
+                raise ValueError(
+                    "This Gemini generation ignores temperature; leave it empty for provider default"
+                )
+        return self
 
 
 class ExperimentConfig(StrictModel):

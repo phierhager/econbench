@@ -1,6 +1,8 @@
 """Local-first experiment service. Provider credentials never cross the API boundary."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, suppress
+import asyncio
 import csv
 from functools import lru_cache
 import io
@@ -11,20 +13,58 @@ import threading
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, JSONResponse
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .auth import WorkspaceAuthMiddleware, auth_configuration_valid
 from .schema import AgentConfig, ExperimentConfig
 from .storage import Store
+from .credentials import (
+    BrowserSessionMiddleware,
+    CredentialVault,
+    CredentialSubmission,
+    PERSONAL_PROVIDERS,
+    KEY_TTL_SECONDS,
+    require_private_transport,
+    server_keys_allowed,
+    environment_key,
+    redact,
+)
 
 STATIC = Path(__file__).parent / "static"
-app = FastAPI(title="EconBench", version=__version__)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    async def expire_keys():
+        while True:
+            vault.prune()
+            await asyncio.sleep(60)
+
+    cleanup = asyncio.create_task(expire_keys())
+    try:
+        yield
+    finally:
+        with job_lock:
+            for job_id, event in cancel_events.items():
+                event.set()
+                store.update(job_id, status="cancelling")
+            vault.clear()
+        cleanup.cancel()
+        with suppress(asyncio.CancelledError):
+            await cleanup
+
+
+app = FastAPI(title="EconBench", version=__version__, lifespan=lifespan)
+app.add_middleware(BrowserSessionMiddleware)
 app.add_middleware(WorkspaceAuthMiddleware)
 store = Store(os.environ.get("ECONBENCH_DATA_DIR", ".econbench"))
 pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="econbench")
 cancel_events = {}
+job_contexts = {}
+vault = CredentialVault()
 job_lock = threading.Lock()
 
 
@@ -55,58 +95,186 @@ def health():
     )
 
 
-@app.get("/api/status")
-def status():
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Pydantic's default 'input' and 'ctx' fields can echo a submitted secret.
+    if request.url.path == "/api/credentials":
+        return JSONResponse(
+            {
+                "detail": "Select a supported provider and enter a developer API key without whitespace."
+            },
+            status_code=422,
+        )
+    return JSONResponse(
+        {
+            "detail": [
+                {"loc": e["loc"], "msg": e["msg"], "type": e["type"]}
+                for e in exc.errors()
+            ]
+        },
+        status_code=422,
+    )
+
+
+def connection_status(owner):
     from .agents import provider_readiness
 
+    personal = vault.snapshot(owner)
+    private_ready = provider_readiness(personal)
+    shared = provider_readiness() if server_keys_allowed() else {}
+    metadata = vault.status(owner)
+    output = {}
+    for provider, item in private_ready.items():
+        if personal.get(provider):
+            output[provider] = {
+                **item,
+                "source": "personal",
+                **metadata.get(provider, {}),
+            }
+        elif shared.get(provider, {}).get("ready"):
+            output[provider] = {
+                **shared[provider],
+                "source": "server",
+                "attached": False,
+            }
+        else:
+            output[provider] = {
+                "ready": False,
+                "attached": False,
+                "source": "none",
+                "message": "Connect your developer API key."
+                if provider in PERSONAL_PROVIDERS
+                else "Shared server connections are disabled or unavailable.",
+            }
+    return output
+
+
+@app.get("/api/status")
+def status(request: Request):
     return {
         "version": __version__,
-        "providers": provider_readiness(),
-        "execution": "local-server",
+        "providers": connection_status(request.state.owner),
+        "execution": "python-server",
         "max_parallel_runs": 2,
+        "personal_key_ttl_seconds": KEY_TTL_SECONDS,
+        "shared_server_keys_enabled": server_keys_allowed(),
+        "private_browser_workspace": True,
     }
 
 
+@app.post("/api/credentials")
+def attach_credential(data: CredentialSubmission, request: Request):
+    require_private_transport(request)
+    vault.put(request.state.owner, data.provider, data.api_key.get_secret_value())
+    return {"providers": connection_status(request.state.owner)}
+
+
+def forget_credentials(owner, provider=None):
+    # Revoke future launches and stop future calls in jobs using this personal
+    # key. An already transmitted provider request cannot be recalled.
+    cancelled = 0
+    with job_lock:
+        vault.forget(owner, provider)
+        for job_id, context in job_contexts.items():
+            sources = context["sources"]
+            uses_key = any(
+                s == "personal" and (provider is None or p == provider)
+                for p, s in sources.items()
+            )
+            if context["owner"] == owner and uses_key:
+                cancel_events[job_id].set()
+                store.update(job_id, status="cancelling")
+                cancelled += 1
+    return {"providers": connection_status(owner), "cancellation_requests": cancelled}
+
+
+@app.delete("/api/credentials")
+def forget_all_credentials(request: Request):
+    return forget_credentials(request.state.owner)
+
+
+@app.delete("/api/credentials/{provider}")
+def forget_credential(provider: str, request: Request):
+    if provider not in PERSONAL_PROVIDERS:
+        raise HTTPException(404, "Provider not found")
+    return forget_credentials(request.state.owner, provider)
+
+
+def public_job(item):
+    result = dict(item)
+    result["visibility"] = (
+        "shared_legacy" if result.get("owner") is None else "private_browser"
+    )
+    result.pop("owner", None)
+    return result
+
+
+def owned_job(job_id, owner, with_result=True):
+    item = store.get(job_id, with_result=False)
+    # Historical pre-session records remain shared in this password-gated
+    # workspace. All newly submitted studies belong to their browser identity.
+    if item is None or item.get("owner") not in (None, owner):
+        raise HTTPException(404, "Experiment not found")
+    return store.get(job_id) if with_result else item
+
+
 @app.get("/api/experiments")
-def experiments():
-    return store.list()
+def experiments(request: Request):
+    return [public_job(item) for item in store.list(owner=request.state.owner)]
 
 
 @app.post("/api/experiments", status_code=202)
-def create_experiment(config: ExperimentConfig):
-    from .agents import provider_readiness
-
-    ready = provider_readiness()
-    # Readiness format is normalized by the adapter; never expose env values.
-    for agent in config.agents:
-        if agent.kind == "llm":
-            item = ready.get(agent.provider, {})
-            available = (
-                item.get("ready", item.get("available", False))
-                if isinstance(item, dict)
-                else bool(item)
-            )
-            if not available:
-                raise HTTPException(
-                    422,
-                    f"Provider {agent.provider} is unavailable. Configure its server environment and install the provider SDK.",
-                )
+def create_experiment(config: ExperimentConfig, request: Request):
     with job_lock:
-        if len(cancel_events) >= 8:
+        return _create_experiment(config, request)
+
+
+def _create_experiment(config, request):
+    owner = request.state.owner
+    personal = vault.snapshot(owner)
+    ready = connection_status(owner)
+    keys, sources = {}, {}
+    for agent in config.agents:
+        if agent.kind != "llm":
+            continue
+        info = ready.get(agent.provider, {})
+        if not info.get("ready"):
             raise HTTPException(
-                429,
-                "Eight runs are already active or queued. Wait for a run to finish.",
+                422,
+                f"Connect your {agent.provider} API key in Models & API keys before launching this agent."
+                if agent.provider in PERSONAL_PROVIDERS
+                else "This shared server model is unavailable. Ask the operator to enable it, or select OpenAI, Claude or Gemini with your own key.",
             )
-        job_id = store.create(config.model_dump())
-        event = threading.Event()
-        cancel_events[job_id] = event
-        pool.submit(execute, job_id, config, event)
-    return {"id": job_id, "status": "queued"}
+        sources[agent.provider] = info["source"]
+        keys[agent.provider] = (
+            personal[agent.provider]
+            if info["source"] == "personal"
+            else environment_key(agent.provider)
+        )
+    data = config.model_dump()
+    all_keys = {**keys, **personal}
+    if redact(data, all_keys) != data:
+        raise HTTPException(
+            422,
+            "API keys belong only in Models & API keys, never in names, prompts or experiment configuration.",
+        )
+    if len(cancel_events) >= 8:
+        raise HTTPException(
+            429,
+            "Eight runs are already active or queued. Wait for a run to finish.",
+        )
+    job_id = store.create(data, owner=owner)
+    event = threading.Event()
+    cancel_events[job_id] = event
+    job_contexts[job_id] = {"owner": owner, "sources": sources}
+    pool.submit(execute, job_id, config, event, keys, sources)
+    return {"id": job_id, "status": "queued", "credential_sources": sources}
 
 
-def execute(job_id, config, event):
+def execute(job_id, config, event, keys=None, sources=None):
     from .engine import run_experiment
 
+    keys = keys if keys is not None else {}
     try:
         if event.is_set():
             store.update(job_id, status="cancelled")
@@ -124,12 +292,24 @@ def execute(job_id, config, event):
                 store.update(job_id, progress=value)
                 last = completed
 
-        result = run_experiment(config, progress=progress, cancelled=event.is_set)
+        result = run_experiment(
+            config,
+            progress=progress,
+            cancelled=event.is_set,
+            credentials=keys,
+            credential_sources=sources,
+        )
         with job_lock:
             if event.is_set():
                 store.update(job_id, status="cancelled")
             else:
-                store.save_result(job_id, result)
+                clean = redact(result, keys)
+                redacted = clean != result
+                clean.setdefault("provenance", {})["credential_sources"] = dict(
+                    sources or {}
+                )
+                clean["provenance"]["credential_redaction_applied"] = redacted
+                store.save_result(job_id, clean)
     except Exception as exc:
         from .agents import AgentError
 
@@ -137,38 +317,33 @@ def execute(job_id, config, event):
             if event.is_set():
                 store.update(job_id, status="cancelled")
             else:
-                # AgentError contains adapter-controlled diagnostics. Raw SDK
-                # exceptions may contain credentials, headers or request URLs.
                 safe = (
                     str(exc)
                     if isinstance(exc, AgentError)
-                    else f"{type(exc).__name__}: experiment stopped. Verify provider/model support and structured output; no fallback prices were used."
+                    else f"{type(exc).__name__}: experiment stopped. Verify model support and structured output; no fallback prices were used."
                 )
-                store.update(job_id, status="failed", error=safe)
+                store.update(job_id, status="failed", error=redact(safe, keys))
     finally:
+        keys.clear()
         with job_lock:
             cancel_events.pop(job_id, None)
+            job_contexts.pop(job_id, None)
 
 
 @app.get("/api/experiments/{job_id}")
-def get_experiment(job_id: str):
-    item = store.get(job_id)
-    if item is None:
-        raise HTTPException(404, "Experiment not found")
-    return item
+def get_experiment(job_id: str, request: Request):
+    return public_job(owned_job(job_id, request.state.owner))
 
 
 @app.post("/api/experiments/{job_id}/cancel")
-def cancel(job_id: str):
+def cancel(job_id: str, request: Request):
     with job_lock:
+        item = owned_job(job_id, request.state.owner, with_result=False)
         event = cancel_events.get(job_id)
-        item = store.get(job_id, with_result=False)
-        if item is None:
-            raise HTTPException(404, "Experiment not found")
         if event and item["status"] in ("queued", "running", "cancelling"):
             event.set()
             store.update(job_id, status="cancelling")
-    return store.get(job_id, with_result=False)
+    return public_job(store.get(job_id, with_result=False))
 
 
 @app.get("/api/example")
@@ -191,8 +366,8 @@ def example():
 
 
 @app.get("/api/experiments/{job_id}/export")
-def export(job_id: str, format: str = "json"):
-    item = get_experiment(job_id)
+def export(job_id: str, request: Request, format: str = "json"):
+    item = get_experiment(job_id, request)
     if item["status"] != "completed":
         raise HTTPException(409, "Only completed experiments have exportable results")
     result = item["result"]

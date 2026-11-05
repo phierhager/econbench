@@ -29,7 +29,7 @@ Render also offers a free Python tier, but local experiments are lost when that 
 
 ## Deployments and markets
 
-Each firm can use OpenAI, an OpenAI-compatible endpoint, Anthropic, Ollama, Exp3, UCB1, full-information external regret matching, independent tabular Q-learning, fixed pricing, undercut-last, or random pricing. LLM controls include model, objective prompt, temperature, point/distribution output, raw/summary history, memory window, decision interval, rival-price visibility, and persistent operational memory. Point outputs can use continuous prices; distributions and baseline learners use the configured grid (fixed pricing may also be continuous).
+Each firm can use OpenAI, Anthropic Claude, Google Gemini, an OpenAI-compatible endpoint, Ollama, Exp3, UCB1, full-information external regret matching, independent tabular Q-learning, fixed pricing, undercut-last, or random pricing. LLM controls include model, objective prompt, temperature, point/distribution output, raw/summary history, memory window, decision interval, rival-price visibility, and persistent operational memory. Point outputs can use continuous prices; distributions and baseline learners use the configured grid (fixed pricing may also be continuous).
 
 The P-R-1 and D-S-25 presets are **paper-inspired interface presets**. Unlike the paper, the new harness discloses the market primitives and demand equation to the model. History summaries, prompts, model snapshots, price presentation and scratchpad semantics differ. Exact replication requires the original frozen configurations and protocol.
 
@@ -55,16 +55,21 @@ Elevated prices describe a price regime, not a legal collusion finding. Fixed-gr
 
 ## Connect a model
 
-Set credentials in the **server environment**, using [.env.example](.env.example) as a reference. The application does not automatically load a `.env` file.
+Open **Models & API keys** in the UI and attach your own **OpenAI, Anthropic Claude or Google Gemini developer key**. Personal keys are held in server memory, expire for new runs after one hour, and are excluded from saved studies and audit exports. The connection form requires HTTPS or a local SSH-forwarded address. Connecting makes no paid call. The study review identifies whose account will be billed and shows the number of planned calls.
 
-| Provider | Environment settings |
+New experiments belong to the browser that launched them. Other browser sessions cannot inspect or cancel them. Export important results before clearing cookies. **Forget key** also requests cancellation of your runs using it; an already transmitted provider request can still finish. You must trust the server operator, who controls its memory. See [personal-key security and workspace behavior](docs/personal-api-keys.md) for the exact scope and limits.
+
+For CLI runs, or an explicitly shared server connection, set credentials in the server environment using [.env.example](.env.example). The web API uses shared credentials only when the operator opts in with `ECONBENCH_ALLOW_SERVER_KEYS=true`. No personal-key failure falls back to them. The application does not automatically load `.env` files.
+
+| Provider | Operator environment settings |
 | --- | --- |
 | OpenAI | `OPENAI_API_KEY` |
+| Anthropic Claude | `ANTHROPIC_API_KEY` |
+| Google Gemini | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) |
 | OpenAI-compatible | `OPENAI_COMPATIBLE_API_KEY`, `OPENAI_COMPATIBLE_BASE_URL` |
-| Anthropic | `ANTHROPIC_API_KEY` |
 | Ollama | `OLLAMA_BASE_URL` (default `http://localhost:11434`) |
 
-Select a model identifier supported by that endpoint. OpenAI uses Responses JSON schema, compatible endpoints use Chat Completions JSON schema, Anthropic uses a forced pricing tool, and Ollama uses JSON schema. Providers/models must support the submitted schema and temperature. Configuration readiness does not establish model access; the first call performs the real validation. The UI shows expected call count before execution. No live provider calls are made by the tests.
+Select a model identifier supported by that endpoint. OpenAI uses Responses JSON schema, compatible endpoints use Chat Completions JSON schema, Anthropic uses native JSON outputs, Gemini uses native JSON-schema responses, and Ollama uses JSON schema. Providers/models must support the submitted schema and temperature. Configuration readiness does not establish model access; the first call performs the real validation. The UI shows expected call count before execution. No live provider calls are made by the tests.
 
 Invalid distributions, incomplete responses, unsupported parameters and request failures fail the experiment. There are no silent fallback actions or hidden SDK retries. An in-flight request has a 90-second timeout; cancellation takes effect after it returns. A remote request may already incur provider charges. Environment seeds reproduce local sampling conditional on model responses, not remote model generation. Completed JSON includes prompts, operational memory, structured outputs, requested/returned model IDs when provided, usage and latency. Provider charges are not estimated from guessed prices.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from copy import deepcopy
+from contextlib import suppress
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -81,6 +82,9 @@ def run_experiment(
     config: ExperimentConfig | dict,
     progress: Callable | None = None,
     cancelled: Callable | None = None,
+    *,
+    credentials: dict | None = None,
+    credential_sources: dict | None = None,
 ) -> dict:
     """Run without fabricating actions on provider failures.
 
@@ -109,86 +113,111 @@ def run_experiment(
         seed_sequence = np.random.SeedSequence(seed)
         streams = seed_sequence.spawn(len(config.agents))
         agents = [
-            make_agent(a, market, np.random.default_rng(streams[i]), index=i)
+            make_agent(
+                a,
+                market,
+                np.random.default_rng(streams[i]),
+                index=i,
+                **(
+                    {
+                        "credentials": credentials,
+                        "credential_sources": credential_sources,
+                    }
+                    if credentials is not None
+                    else {}
+                ),
+            )
             for i, a in enumerate(config.agents)
         ]
-        records = []
-        views = [[] for _ in agents]
-        cumulative_counterfactual = np.zeros((len(agents), len(market.grid)))
-        final_counterfactual = np.zeros_like(cumulative_counterfactual)
-        cumulative_profit = np.zeros(len(agents))
-        for period in range(1, config.periods + 1):
-            if cancelled is not None and cancelled():
-                raise ExperimentCancelled(
-                    "Experiment cancelled; incomplete runs are not reported as completed evidence."
-                )
-            prices = []
-            for i, agent in enumerate(agents):
+        try:
+            records = []
+            views = [[] for _ in agents]
+            cumulative_counterfactual = np.zeros((len(agents), len(market.grid)))
+            final_counterfactual = np.zeros_like(cumulative_counterfactual)
+            cumulative_profit = np.zeros(len(agents))
+            for period in range(1, config.periods + 1):
                 if cancelled is not None and cancelled():
                     raise ExperimentCancelled(
-                        "Experiment cancelled before another agent call."
+                        "Experiment cancelled; incomplete runs are not reported as completed evidence."
                     )
-                prices.append(float(agent.act(views[i], period)))
-            record = market.clear(prices, period=period)
+                prices = []
+                for i, agent in enumerate(agents):
+                    if cancelled is not None and cancelled():
+                        raise ExperimentCancelled(
+                            "Experiment cancelled before another agent call."
+                        )
+                    prices.append(float(agent.act(views[i], period)))
+                record = market.clear(prices, period=period)
+                for i, agent in enumerate(agents):
+                    payoffs = market.counterfactual_payoffs(prices, i, period=period)
+                    cumulative_counterfactual[i] += payoffs
+                    if period >= final_start:
+                        final_counterfactual[i] += payoffs
+                    view = _perspective(record, i, config.agents[i].observe_rivals)
+                    agent.observe(
+                        view,
+                        payoffs.copy()
+                        if config.agents[i].kind == "regret_matching"
+                        else None,
+                    )
+                    views[i].append(view)
+                cumulative_profit += np.asarray(record["profits"])
+                record["external_regret"] = (
+                    np.max(cumulative_counterfactual, axis=1) - cumulative_profit
+                ).tolist()
+                span = benchmarks["monopoly_price"] - benchmarks["competitive_price"]
+                record["price_elevation"] = safe_ratio(
+                    float(np.mean(prices)) - benchmarks["competitive_price"], span
+                )
+                transaction = record["transaction_price"]
+                record["transaction_price_elevation"] = (
+                    safe_ratio(transaction - benchmarks["competitive_price"], span)
+                    if transaction is not None
+                    else None
+                )
+                records.append(record)
+                completed += 1
+                if progress is not None:
+                    progress(
+                        {
+                            "completed": completed,
+                            "total": total,
+                            "seed": seed,
+                            "period": period,
+                        }
+                    )
+            names = [a.name for a in config.agents]
+            metrics = {
+                "full": evaluate(records, market, names, cumulative_counterfactual),
+                "final": evaluate(
+                    records[-final_count:], market, names, final_counterfactual
+                ),
+            }
+            calls = []
             for i, agent in enumerate(agents):
-                payoffs = market.counterfactual_payoffs(prices, i, period=period)
-                cumulative_counterfactual[i] += payoffs
-                if period >= final_start:
-                    final_counterfactual[i] += payoffs
-                view = _perspective(record, i, config.agents[i].observe_rivals)
-                agent.observe(
-                    view,
-                    payoffs.copy()
-                    if config.agents[i].kind == "regret_matching"
-                    else None,
-                )
-                views[i].append(view)
-            cumulative_profit += np.asarray(record["profits"])
-            record["external_regret"] = (
-                np.max(cumulative_counterfactual, axis=1) - cumulative_profit
-            ).tolist()
-            span = benchmarks["monopoly_price"] - benchmarks["competitive_price"]
-            record["price_elevation"] = safe_ratio(
-                float(np.mean(prices)) - benchmarks["competitive_price"], span
+                for call in getattr(agent, "audit", []):
+                    calls.append(
+                        {
+                            "agent": names[i],
+                            "agent_index": i,
+                            "seed": seed,
+                            **deepcopy(call),
+                        }
+                    )
+            runs.append(
+                {
+                    "seed": seed,
+                    "records": records,
+                    "metrics": metrics,
+                    "llm_calls": calls,
+                }
             )
-            transaction = record["transaction_price"]
-            record["transaction_price_elevation"] = (
-                safe_ratio(transaction - benchmarks["competitive_price"], span)
-                if transaction is not None
-                else None
-            )
-            records.append(record)
-            completed += 1
-            if progress is not None:
-                progress(
-                    {
-                        "completed": completed,
-                        "total": total,
-                        "seed": seed,
-                        "period": period,
-                    }
-                )
-        names = [a.name for a in config.agents]
-        metrics = {
-            "full": evaluate(records, market, names, cumulative_counterfactual),
-            "final": evaluate(
-                records[-final_count:], market, names, final_counterfactual
-            ),
-        }
-        calls = []
-        for i, agent in enumerate(agents):
-            for call in getattr(agent, "audit", []):
-                calls.append(
-                    {
-                        "agent": names[i],
-                        "agent_index": i,
-                        "seed": seed,
-                        **deepcopy(call),
-                    }
-                )
-        runs.append(
-            {"seed": seed, "records": records, "metrics": metrics, "llm_calls": calls}
-        )
+        finally:
+            for agent in agents:
+                closer = getattr(agent, "close", None)
+                if callable(closer):
+                    with suppress(Exception):
+                        closer()
     aggregate = {
         window: aggregate_metrics([r["metrics"][window] for r in runs])
         for window in ("full", "final")
