@@ -1,0 +1,64 @@
+{
+  "name": "Exp3 versus UCB \u00b7 homogeneous",
+  "market": {
+    "kind": "bertrand",
+    "marginal_cost": 0.1,
+    "price_floor": 0.1,
+    "price_ceiling": 0.36,
+    "reservation_value": 0.36,
+    "demand": 1000,
+    "grid_size": 21,
+    "quality": 2.0,
+    "outside_utility": 0.0,
+    "differentiation": 0.25,
+    "shock_period": null,
+    "shock_multiplier": 1.0
+  },
+  "agents": [
+    {
+      "name": "Exp3",
+      "kind": "exp3",
+      "model": "gpt-4.1-mini",
+      "provider": "openai",
+      "prompt": "Maximize your own cumulative profit. Choose prices using only the information provided.",
+      "temperature": 0.7,
+      "output": "point",
+      "history": "raw",
+      "memory": 100,
+      "interval": 1,
+      "observe_rivals": true,
+      "persistent_memory": true,
+      "fixed_price": null,
+      "exploration": 0.07,
+      "learning_rate": 0.1,
+      "discount": 0.95
+    },
+    {
+      "name": "UCB",
+      "kind": "ucb",
+      "model": "gpt-4.1-mini",
+      "provider": "openai",
+      "prompt": "Maximize your own cumulative profit. Choose prices using only the information provided.",
+      "temperature": 0.7,
+      "output": "point",
+      "history": "raw",
+      "memory": 100,
+      "interval": 1,
+      "observe_rivals": true,
+      "persistent_memory": true,
+      "fixed_price": null,
+      "exploration": 0.07,
+      "learning_rate": 0.1,
+      "discount": 0.95
+    }
+  ],
+  "periods": 300,
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "evaluation_fraction": 0.3333333333333333
+}

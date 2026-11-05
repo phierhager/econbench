@@ -1,0 +1,56 @@
+"""Local UI and reproducible command-line execution."""
+
+import argparse
+import json
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(description="EconBench pricing arena")
+    sub = parser.add_subparsers(dest="command")
+    serve = sub.add_parser("serve", help="Open the experiment UI and API")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", default=8000, type=int)
+    run = sub.add_parser("run", help="Run an experiment from a JSON configuration")
+    run.add_argument("config", type=Path)
+    run.add_argument("--output", type=Path, default=Path("result.json"))
+    benchmark = sub.add_parser(
+        "benchmark", help="Run or resume a contender round robin"
+    )
+    benchmark.add_argument("config", type=Path)
+    benchmark.add_argument("--output", type=Path, default=Path("benchmark-results"))
+    args = parser.parse_args()
+    if args.command == "benchmark":
+        from .benchmark import run_benchmark
+        from .schema import ExperimentConfig, AgentConfig
+
+        specification = json.loads(args.config.read_text())
+        result = run_benchmark(
+            ExperimentConfig.model_validate(specification["experiment"]),
+            [AgentConfig.model_validate(a) for a in specification["contenders"]],
+            include_self_play=specification.get("include_self_play", True),
+            output_dir=args.output,
+        )
+        print(
+            f"Completed {len(result['matchups'])} matchups; saved {args.output / 'manifest.json'}"
+        )
+    elif args.command == "run":
+        from .engine import run_experiment
+        from .schema import ExperimentConfig
+
+        config = ExperimentConfig.model_validate_json(args.config.read_text())
+        result = run_experiment(config)
+        args.output.write_text(json.dumps(result, indent=2, allow_nan=False))
+        print(f"Saved {args.output}")
+    else:
+        import uvicorn
+
+        uvicorn.run(
+            "econbench.api:app",
+            host=getattr(args, "host", "127.0.0.1"),
+            port=getattr(args, "port", 8000),
+        )
+
+
+if __name__ == "__main__":
+    main()
