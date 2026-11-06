@@ -1759,3 +1759,216 @@ tr:last-child td {
 .connection-explainer .step-label {
   color: #526e61;
 }
+/* Progressive disclosure keeps the existing layout calm for first-time users. */
+.progressive {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin: 18px 0;
+  background: #fff;
+}
+.progressive > summary {
+  position: relative;
+  padding: 15px 37px 15px 16px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3e6354;
+  line-height: 1.6;
+}
+.progressive > summary::-webkit-details-marker {
+  display: none;
+}
+.progressive > summary::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  top: 20px;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.progressive[open] > summary::after {
+  transform: rotate(225deg);
+  top: 23px;
+}
+.progressive > summary > span {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: #687c72;
+  margin-top: 3px;
+}
+.progressive > summary:focus-visible,
+.deployment-options > summary:focus-visible {
+  outline: 3px solid #78b5a0;
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+.disclosure-body {
+  padding: 2px 16px 17px;
+}
+.disclosure-body > .fields,
+.disclosure-body > .field {
+  margin-top: 12px;
+}
+.disclosure-body > .progressive {
+  margin-bottom: 0;
+}
+.result-scope {
+  color: #63776e;
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 0 0 16px;
+}
+.primary-metrics .metric-note {
+  font-size: 12px;
+}
+.primary-metrics .metric-card {
+  min-height: 135px;
+}
+.preset-panel > .progressive {
+  border: 0;
+  margin: 0;
+}
+.preset-panel .disclosure-body {
+  padding-top: 0;
+}
+.studybar .button-row {
+  align-items: flex-start;
+}
+.studybar .progressive {
+  margin: 0;
+  min-width: 128px;
+}
+.studybar .progressive > summary {
+  padding: 8px 28px 8px 10px;
+  font-size: 11px;
+}
+.studybar .progressive > summary::after {
+  top: 12px;
+  right: 12px;
+}
+.studybar .progressive[open] > summary::after {
+  top: 15px;
+}
+.studybar .disclosure-body {
+  padding: 0 10px 10px;
+}
+.studybar .disclosure-body .segmented {
+  margin-top: 8px;
+  display: flex;
+}
+.studybar .select-small {
+  width: 100%;
+  max-width: none;
+}
+.connection-intro {
+  margin-bottom: 24px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.connection-privacy > .progressive {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  margin-bottom: 0;
+}
+.connection-privacy > .progressive > summary {
+  padding-left: 0;
+}
+.connection-privacy > .progressive > .disclosure-body {
+  padding-left: 0;
+  padding-right: 0;
+}
+.result-aside .progressive {
+  margin-bottom: 0;
+}
+.result-aside .progressive > summary {
+  font-size: 11px;
+  padding-left: 12px;
+}
+.result-aside .disclosure-body {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.progressive .lower-grid {
+  margin-top: 12px;
+}
+.progressive .metric-card {
+  border-color: var(--line);
+}
+@media (max-width: 940px) {
+  .setup-aside {
+    align-items: start;
+  }
+  .nav button {
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 3px;
+    font-size: 10px;
+    line-height: 1.35;
+    text-align: center;
+  }
+  .nav button > span:not(.count) {
+    display: block;
+  }
+}
+@media (max-width: 650px) {
+  .sidebar {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .nav button {
+    justify-content: flex-start;
+    min-height: 58px;
+    padding: 8px 3px;
+  }
+  .page-head {
+    flex-wrap: wrap;
+  }
+  .page-head > div {
+    width: 100%;
+  }
+  .page-head > .btn {
+    font-size: 12px;
+    padding: 10px 14px;
+    min-height: 44px;
+  }
+  .studybar {
+    flex-wrap: wrap;
+  }
+  .studybar .button-row .btn {
+    font-size: 11px;
+    padding: 8px 10px;
+    min-height: 36px;
+  }
+  .studybar .button-row {
+    width: 100%;
+  }
+  .progressive > summary {
+    padding-left: 13px;
+  }
+  .disclosure-body {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .primary-metrics .metric-card {
+    min-height: 140px;
+  }
+  .primary-metrics .metric-note {
+    font-size: 11px;
+  }
+  .connection-privacy .button-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

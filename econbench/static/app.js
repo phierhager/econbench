@@ -116,6 +116,7 @@ const state = {
   compare: new Set(),
   loading: true,
   connectionBusy: null,
+  disclosures: {},
   error: null,
 };
 let polling = null,
@@ -146,9 +147,9 @@ const ci = (x) => {
     : "Unavailable";
 };
 const kinds = {
-  llm: "LLM pricing agent",
-  exp3: "Exp3 bandit",
-  ucb: "UCB1 bandit",
+  llm: "AI model (LLM)",
+  exp3: "Exp3 learner",
+  ucb: "UCB learner",
   regret_matching: "Full-information regret matching",
   q_learning: "Tabular Q-learning",
   fixed: "Fixed price",
@@ -189,9 +190,9 @@ function shell() {
   return `<aside class="sidebar"><div class="brand"><div class="brandmark"><i></i><i></i><i></i></div><span>econbench</span><small>β</small></div><div class="nav-caption">RESEARCH CONSOLE</div><nav class="nav" aria-label="Main navigation">${[
     ["workspace", "grid", "Workspace"],
     ["connections", "shield", "Models & API keys"],
-    ["experiments", "flask", "Experiments"],
+    ["experiments", "flask", "My studies"],
     ["compare", "compare", "Compare"],
-    ["methodology", "book", "Methodology"],
+    ["methodology", "book", "How it works"],
   ]
     .map(
       ([p, i, l]) =>
@@ -199,12 +200,18 @@ function shell() {
     )
     .join(
       "",
-    )}</nav><div class="sidebar-foot"><div class="research-label"><span class="dot"></span> Built for independent research</div><p>Grounded in the science of<br>algorithmic price competition.<br><a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener">Read the foundational paper ↗</a></p></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb">Research console <span>/</span><strong>${{ workspace: "Workspace", experiments: "Experiments", compare: "Compare studies", methodology: "Methodology", connections: "Models & API keys" }[state.page]}</strong></div><div class="top-actions"><span class="environment"><span class="dot"></span> Private browser workspace</span><div class="avatar" title="Local research workspace">EB</div></div></header><main id="main">${content()}<footer class="footer"><span>EconBench · An open arena for pricing competition research</span><span><span class="dot"></span> Transparent methods. Auditable outcomes.</span></footer></main></div>`;
+    )}</nav><div class="sidebar-foot"><div class="research-label"><span class="dot"></span> Built for independent research</div><p>Grounded in the science of<br>algorithmic price competition.<br><a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener">Read the foundational paper ↗</a></p></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb">Research console <span>/</span><strong>${{ workspace: "Workspace", experiments: "My studies", compare: "Compare studies", methodology: "How it works", connections: "Models & API keys" }[state.page]}</strong></div><div class="top-actions"><span class="environment"><span class="dot"></span> Private browser workspace</span><div class="avatar" title="Local research workspace">EB</div></div></header><main id="main">${content()}<footer class="footer"><span>EconBench · An open arena for pricing competition research</span><span><span class="dot"></span> Transparent methods. Auditable outcomes.</span></footer></main></div>`;
 }
 function render() {
+  document.querySelectorAll("details[data-disclosure]").forEach((d) => {
+    state.disclosures[d.dataset.disclosure] = d.open;
+  });
   chartEntries = [];
   $("#app").innerHTML = shell();
   bindCharts();
+}
+function disclosureStart(id, title, description = "") {
+  return `<details class="progressive" data-disclosure="${id}" ${state.disclosures[id] ? "open" : ""}><summary>${title}${description ? `<span>${esc(description)}</span>` : ""}</summary><div class="disclosure-body">`;
 }
 function content() {
   if (state.page === "connections") return connectionsPage();
@@ -214,10 +221,10 @@ function content() {
   return workspace();
 }
 function workspace() {
-  return `<div class="page-head"><div><p class="eyebrow">THE PRICING COMPETITION LABORATORY</p><h1>Put pricing agents to the test.</h1><p class="subtitle">Explore how deployment choices shape competition, prices, and consumer welfare.</p></div><button class="btn primary" data-action="design">${icon("plus")} Design experiment</button></div>${activePanel()}<div class="study-steps"><button data-page="connections"><b>1</b> Connect models</button><span>→</span><button data-action="design"><b>2</b> Configure study</button><span>→</span><span><b>3</b> Run & inspect evidence</span></div>${state.example && state.tab === "overview" ? '<div class="notice baseline-notice">You are viewing a conventional-learner example. No LLM calls were made. Connect your models to run your own study.</div>' : ""}${state.tab !== "setup" && state.result ? studybar() : ""}<div class="tabs" role="tablist" aria-label="Workspace views">${[
+  return `<div class="page-head"><div><p class="eyebrow">THE PRICING COMPETITION LABORATORY</p><h1>Put pricing agents to the test.</h1><p class="subtitle">Explore how deployment choices shape competition, prices, and consumer welfare.</p></div>${state.tab !== "setup" ? `<button class="btn primary" data-action="design">${icon("plus")} New study</button>` : ""}</div>${activePanel()}<div class="study-steps"><button data-page="connections"><b>1</b> Connect models</button><span>→</span><button data-action="design"><b>2</b> Configure study</button><span>→</span><span><b>3</b> Run & inspect evidence</span></div>${state.example && state.tab === "overview" ? '<div class="notice baseline-notice">Example results from two conventional learners. No paid AI calls were made.</div>' : ""}${state.tab !== "setup" && state.result ? studybar() : ""}<div class="tabs" role="tablist" aria-label="Workspace views">${[
     ["overview", "chart", "Results overview"],
-    ["setup", "flask", "Experiment designer"],
-    ["audit", "shield", "Decision log"],
+    ["setup", "flask", "Study setup"],
+    ["audit", "shield", "Study record"],
   ]
     .map(
       ([v, i, l]) =>
@@ -229,7 +236,7 @@ function workspace() {
 }
 function studybar() {
   const c = state.result.config;
-  return `<div class="studybar"><div><div class="study-name">${esc(c.name)}<span class="pill">${icon("check")} ${state.example ? "Baseline example" : "Completed"}</span></div><div class="study-meta"><span>${marketName(c.market)}</span><span>${c.agents.length} firms</span><span>${c.periods.toLocaleString()} periods</span><span>${c.seeds.length} seeds</span>${state.example ? "<span>Actual simulation · no LLM calls</span>" : ""}</div></div><div class="button-row"><select id="seed-select" class="select-small" aria-label="Displayed seed"><option value="mean">Mean across seeds</option>${state.result.runs.map((r) => `<option value="${r.seed}" ${state.seed === String(r.seed) ? "selected" : ""}>Seed ${r.seed}</option>`).join("")}</select><button class="btn" data-action="export-json" title="Export reproducible JSON">${icon("download")} Export</button></div></div>`;
+  return `<div class="studybar"><div><div class="study-name">${esc(c.name)}<span class="pill">${icon("check")} ${state.example ? "Example results" : "Completed"}</span></div><div class="study-meta"><span>${marketName(c.market)}</span><span>${c.agents.length} firms</span><span>${c.periods.toLocaleString()} periods</span><span>${c.seeds.length} runs</span>${state.example ? "<span>Actual simulation · no LLM calls</span>" : ""}</div></div><div class="button-row">${disclosureStart("result-view", "View options")}<select id="seed-select" class="select-small" aria-label="Displayed run"><option value="mean">All runs (average)</option>${state.result.runs.map((r) => `<option value="${r.seed}" ${state.seed === String(r.seed) ? "selected" : ""}>Run ${state.result.runs.indexOf(r) + 1}</option>`).join("")}</select><div class="segmented"><button data-window="final" class="${state.window === "final" ? "active" : ""}">Final rounds</button><button data-window="full" class="${state.window === "full" ? "active" : ""}">All rounds</button></div></div></details><button class="btn" data-action="export-report">${icon("download")} Download report</button></div></div>`;
 }
 function activePanel() {
   const a = state.active;
@@ -238,7 +245,7 @@ function activePanel() {
   const frac =
     typeof p === "number" ? p : p.total ? (100 * p.completed) / p.total : 0;
   const ongoing = ["queued", "running", "cancelling"].includes(a.status);
-  return `<div class="progress-panel" role="status" aria-live="polite"><div class="progress-top"><span>${ongoing ? '<span class="spinner"></span>' : ""}<strong>${esc(a.config?.name || "Experiment")}</strong> · ${esc(a.status)}</span>${ongoing ? `<button class="btn ghost danger" data-action="cancel">${icon("pause")} Cancel run</button>` : `<button class="btn ghost" data-action="dismiss-progress">Dismiss</button>`}</div>${ongoing ? `<div class="progress-track"><div style="width:${Math.min(100, Math.max(2, frac))}%"></div></div><div class="progress-caption">${p.period ? `Seed ${p.seed} · period ${p.period} · ` : ""}${num(frac, 0)}% complete. Each period clears only after every firm has submitted its action.</div>` : ""}${a.error ? `<div class="notice error form-error">${esc(a.error)}</div>` : ""}</div>`;
+  return `<div class="progress-panel" role="status" aria-live="polite"><div class="progress-top"><span>${ongoing ? '<span class="spinner"></span>' : ""}<strong>${esc(a.config?.name || "Experiment")}</strong> · ${esc(a.status)}</span>${ongoing ? `<button class="btn ghost danger" data-action="cancel">${icon("pause")} Cancel run</button>` : `<button class="btn ghost" data-action="dismiss-progress">Dismiss</button>`}</div>${ongoing ? `<div class="progress-track"><div style="width:${Math.min(100, Math.max(2, frac))}%"></div></div><div class="progress-caption">${p.period ? `Seed ${p.seed} · period ${p.period} · ` : ""}${num(frac, 0)}% complete. Each round waits for all firms to choose their prices.</div>` : ""}${a.error ? `<div class="notice error form-error">${esc(a.error)}</div>` : ""}</div>`;
 }
 function metrics() {
   return state.seed === "mean"
@@ -255,7 +262,7 @@ function records() {
 }
 function overview() {
   if (state.loading)
-    return `<div class="loading"><span class="spinner"></span>Running a reproducible baseline example…</div>`;
+    return `<div class="loading"><span class="spinner"></span>Preparing example results…</div>`;
   if (!state.result)
     return `<div class="panel empty">${icon("flask")}<h2>Your next study starts here.</h2><p>${esc(state.error || "Configure a market, deploy your pricing agents, and inspect the outcomes.")}</p><button class="btn primary" data-action="design">Design an experiment ${icon("arrow")}</button></div>`;
   const r = state.result,
@@ -263,7 +270,7 @@ function overview() {
     m = metrics() || {},
     rows = records(),
     b = r.benchmarks;
-  return `<div class="metrics">${metricCard("Posted-price elevation", pct(m.price_elevation), "Position between competitive and monopoly references", "chart", ci(m.price_elevation))}${metricCard("Consumer surplus", num(m.consumer_surplus, 1), "Per period · total across the market", "users", `${pct(m.consumer_surplus_ratio)} of competitive reference`)}${metricCard("Industry profit", num(m.producer_surplus, 1), "Per period · sum of firm profits", "dollar", ci(m.producer_surplus))}${metricCard("Price volatility", num(m.price_volatility), "Within-run standard deviation of firm prices", "pulse", ci(m.price_volatility))}</div><div class="content-grid"><section class="panel"><div class="panel-head"><div><h2>Pricing dynamics</h2><p>See how each firm adapts throughout the market interaction.</p></div><div class="segmented" aria-label="Price series"><button data-price="prices" class="${state.priceMode === "prices" ? "active" : ""}">Posted price</button><button data-price="transaction" class="${state.priceMode === "transaction" ? "active" : ""}">Transaction</button></div></div><div class="legend">${state.priceMode === "prices" ? c.agents.map((a, i) => legend(a.name, colors[i])).join("") : legend("Quantity-weighted transaction price", colors[0])}${legend("Competitive reference", "#9caea2", true)}${legend("Joint-profit reference", "#bcaa85", true)}${b.grid_nash_prices?.length ? legend("Finite-grid Nash prices listed in manifest", "#92a59a", true) : ""}</div>${chart(
+  return `<p class="result-scope">Summary: ${state.window === "final" ? `last ${Math.ceil(c.periods * c.evaluation_fraction)} rounds` : "all rounds"} · ${state.seed === "mean" ? `average across ${c.seeds.length} runs` : "one selected run"}. Prices and benefits are in model units.</p><div class="metrics primary-metrics">${metricCard("Average price paid", num(m.transaction_price), "What buyers actually pay, weighted by sales.", "chart", "")}${metricCard("Consumer benefit", num(m.consumer_surplus, 1), "Value buyers receive above what they pay, per round.", "users", "")}${metricCard("Seller profit", num(m.producer_surplus, 1), "All firms combined per round, before API costs.", "dollar", "")}${metricCard("Total benefit", num(m.total_welfare, 1), "Consumer benefit plus seller profit, per round.", "users", "")}</div><div class="content-grid"><section class="panel"><div class="panel-head"><div><h2>How prices change</h2><p>Compare the prices offered by each firm over the full study.</p></div><div class="segmented" aria-label="Price series"><button data-price="prices" class="${state.priceMode === "prices" ? "active" : ""}">Offers</button><button data-price="transaction" class="${state.priceMode === "transaction" ? "active" : ""}">Prices paid</button></div></div><div class="legend">${state.priceMode === "prices" ? c.agents.map((a, i) => legend(a.name, colors[i])).join("") : legend("Price paid by buyers (sales-weighted)", colors[0])}${legend("Competitive reference", "#9caea2", true)}${legend("Joint-profit reference", "#bcaa85", true)}</div>${chart(
     rows,
     state.priceMode === "prices"
       ? c.agents.map((a, i) => ({
@@ -286,9 +293,23 @@ function overview() {
       min: c.market.price_floor,
       max: Math.max(c.market.price_ceiling, b.monopoly_price || 0),
       label: "Price",
-      shade: true,
+      shade: state.window === "final",
     },
-  )}<div class="chart-footer"><span>Period</span><span>${state.seed === "mean" ? `${c.seeds.length} independent seeds · mean trajectories` : `Individual trajectory · seed ${state.seed}`}</span></div><div class="insight">${icon("info")}<span>${esc((r.summary || [])[2] || "Price paths describe market behavior. Elevated prices alone do not establish collusion or a dynamic equilibrium.")}</span></div></section><aside class="result-aside">${contextPanel(c)}<div class="study-note"><h3>${icon("shield")} Evidence, with context</h3><p>A high-price regime is an observation, not a legal finding. Compare welfare, learning dynamics, information access, and alternative deployment choices.</p></div></aside></div><div class="lower-grid"><section class="panel"><div class="panel-head"><div><h2>Profit accumulation</h2><p>Cumulative realized profit for each pricing agent.</p></div></div><div class="legend">${c.agents.map((a, i) => legend(a.name, colors[i])).join("")}</div>${chart(
+  )}<div class="chart-footer"><span>Period</span><span>${state.seed === "mean" ? `${c.seeds.length} independent runs · average prices` : `One selected run · seed ${state.seed}`}</span></div><div class="insight">${icon("info")}<span>The dashed lines are competitive and joint-profit reference prices. High prices alone do not establish collusion.</span></div></section><aside class="result-aside">${contextPanel(c)}</aside></div>${disclosureStart("detailed-results", "More results & research diagnostics", "Profits over time, firm comparisons, uncertainty and benchmark measures")}<div class="section-title"><div><h2>Summary estimates & uncertainty</h2><p>These use the same run selection and evaluation window as the four headline measures.</p></div></div><div class="panel table-wrap"><table><thead><tr><th>Measure</th><th>Estimate</th><th>Uncertainty across runs</th></tr></thead><tbody>${[
+    ["Average price paid (transaction price)", m.transaction_price, num],
+    ["Consumer benefit (consumer surplus)", m.consumer_surplus, num],
+    ["Seller profit (producer surplus)", m.producer_surplus, num],
+    ["Total benefit (total welfare)", m.total_welfare, num],
+    ["Consumer surplus / competitive reference", m.consumer_surplus_ratio, pct],
+    ["Total welfare / competitive reference", m.welfare_ratio, pct],
+  ]
+    .map(
+      ([label, value, format]) =>
+        `<tr><td>${label}</td><td>${format(value)}</td><td>${esc(ci(value))}</td></tr>`,
+    )
+    .join(
+      "",
+    )}</tbody></table></div><div class="lower-grid"><section class="panel"><div class="panel-head"><div><h2>Profit accumulation</h2><p>Cumulative realized profit for each pricing agent.</p></div></div><div class="legend">${c.agents.map((a, i) => legend(a.name, colors[i])).join("")}</div>${chart(
     cumulative(rows, c.agents.length),
     c.agents.map((a, i) => ({
       name: a.name,
@@ -319,17 +340,19 @@ function overview() {
       get: (p) => p.external_regret?.[i],
     })),
     { label: "Cumulative external regret" },
-  )}<div class="chart-footer"><span>Period</span><span>Full-horizon diagnostic · not policy regret or a dynamic equilibrium test</span></div></section><div class="metrics diagnostics" style="margin-top:20px">${metricCard("Transaction price", num(m.transaction_price), "Quantity-weighted price actually paid", "chart", ci(m.transaction_price))}${metricCard("Total welfare", num(m.total_welfare, 1), "Consumer surplus + producer surplus", "users", `${pct(m.welfare_ratio)} of competitive reference`)}${metricCard("Sales concentration", num(m.hhi, 0), "Quantity-share HHI · 10,000 / n to 10,000", "grid", ci(m.hhi))}${metricCard("Transaction elevation", pct(m.transaction_price_elevation), "Between competitive and joint-profit references", "pulse", ci(m.transaction_price_elevation))}</div><div class="section-title"><div><h2>Agent-level outcomes</h2><p style="margin-top:7px">${state.window === "final" ? `Final ${num(c.evaluation_fraction * 100, 0)}% of periods` : "Full experiment horizon"} · ${state.seed === "mean" ? "statistics across independent seeds" : "individual seed statistics"}</p></div><div class="segmented"><button data-window="final" class="${state.window === "final" ? "active" : ""}">Evaluation window</button><button data-window="full" class="${state.window === "full" ? "active" : ""}">Full horizon</button></div></div><div class="panel table-wrap"><table><thead><tr><th>Pricing agent</th><th>Mean price</th><th>Profit / period</th><th>Profit share</th><th>Undercut rate</th><th>External regret / period</th></tr></thead><tbody>${(m.agents || []).map((a, i) => `<tr><td><div class="name-cell"><span class="color-dot" style="--c:${colors[i]}"></span>${esc(a.name)}</div></td><td title="${esc(ci(a.mean_price))}">${num(a.mean_price)}</td><td title="${esc(ci(a.mean_profit))}">${num(a.mean_profit, 2)}</td><td>${pct(a.profit_share)}</td><td>${pct(a.undercut_rate)}</td><td title="Path-conditioned regret against fixed grid prices; not policy regret">${num(a.external_regret_per_period, 2)}</td></tr>`).join("")}</tbody></table></div><p class="footnote">External regret compares fixed grid prices against realized rival-price paths; it does not test rivals’ responses to alternative policies. Hover aggregate values for confidence intervals. Single-seed runs have no interval.</p><div class="button-row"><button class="btn" data-action="export-csv">${icon("download")} Download timeseries CSV</button><button class="btn" data-action="export-json">${icon("download")} Complete audit JSON</button><button class="btn" data-action="export-report">${icon("book")} Evaluation report</button><button class="btn ghost" data-action="clone-result">Edit this configuration ${icon("arrow")}</button></div>`;
+  )}<div class="chart-footer"><span>Period</span><span>Full-horizon diagnostic · not policy regret or a dynamic equilibrium test</span></div></section><div class="metrics diagnostics" style="margin-top:20px">${metricCard("Posted-price elevation", pct(m.price_elevation), "Between competitive and joint-profit references", "chart", ci(m.price_elevation))}${metricCard("Price volatility", num(m.price_volatility), "Within-run standard deviation of firm prices", "pulse", ci(m.price_volatility))}${metricCard("Sales concentration", num(m.hhi, 0), "Quantity-share HHI · 10,000 / n to 10,000", "grid", ci(m.hhi))}${metricCard("Transaction elevation", pct(m.transaction_price_elevation), "Between competitive and joint-profit references", "pulse", ci(m.transaction_price_elevation))}</div><div class="section-title"><div><h2>Agent-level outcomes</h2><p style="margin-top:7px">${state.window === "final" ? `Final ${num(c.evaluation_fraction * 100, 0)}% of periods` : "Full experiment horizon"} · ${state.seed === "mean" ? "statistics across independent seeds" : "individual seed statistics"}</p></div></div><div class="panel table-wrap"><table><thead><tr><th>Pricing agent</th><th>Mean price</th><th>Profit / period</th><th>Profit share</th><th>Undercut rate</th><th>External regret / period</th></tr></thead><tbody>${(m.agents || []).map((a, i) => `<tr><td><div class="name-cell"><span class="color-dot" style="--c:${colors[i]}"></span>${esc(a.name)}</div></td><td title="${esc(ci(a.mean_price))}">${num(a.mean_price)}</td><td title="${esc(ci(a.mean_profit))}">${num(a.mean_profit, 2)}</td><td>${pct(a.profit_share)}</td><td>${pct(a.undercut_rate)}</td><td title="Path-conditioned regret against fixed grid prices; not policy regret">${num(a.external_regret_per_period, 2)}</td></tr>`).join("")}</tbody></table></div><p class="footnote">External regret compares fixed grid prices against realized rival-price paths; it does not test rivals’ responses to alternative policies. Hover aggregate values for confidence intervals. Single-run studies have no between-run interval.</p><div class="button-row"><button class="btn" data-action="export-csv">${icon("download")} Download timeseries CSV</button><button class="btn" data-action="export-json">${icon("download")} Complete audit JSON</button></div></div></details><div class="button-row"><button class="btn ghost" data-action="clone-result">Try a different setup ${icon("arrow")}</button></div>`;
 }
 function metricCard(title, value, note, i, extra) {
-  return `<div class="metric-card"><div class="metric-label">${title}<span class="metric-icon">${icon(i)}</span></div><div class="metric-value">${value}</div><div class="metric-note">${esc(note)}<br><span title="${esc(extra)}">${esc(extra)}</span></div></div>`;
+  return `<div class="metric-card"><div class="metric-label">${title}<span class="metric-icon">${icon(i)}</span></div><div class="metric-value">${value}</div><div class="metric-note">${esc(note)}${extra ? `<br><span title="${esc(extra)}">${esc(extra)}</span>` : ""}</div></div>`;
 }
 function legend(name, color, dashed = false) {
   return `<span><i class="${dashed ? "dashed" : ""}" style="--c:${color}"></i>${esc(name)}</span>`;
 }
 function contextPanel(c) {
-  return `<section class="panel aside-panel"><div class="panel-head"><h2>Experiment at a glance</h2><button class="btn ghost" data-action="clone-result" title="Edit this configuration">${icon("flask")}</button></div><div class="panel-body"><div class="detail-row"><span>Market structure</span><strong>${c.market.kind === "bertrand" ? "Identical goods" : "Differentiated goods"}</strong></div><div class="detail-row"><span>Marginal cost</span><strong>${num(c.market.marginal_cost)}</strong></div><div class="detail-row"><span>Price space</span><strong>${num(c.market.price_floor)}–${num(c.market.price_ceiling)}</strong></div><div class="detail-row"><span>Action grid</span><strong>${c.market.grid_size} prices</strong></div><div class="detail-row"><span>Decision protocol</span><strong>Simultaneous</strong></div>${state.result?.benchmarks?.grid_nash_prices?.length ? `<div class="detail-row"><span>Symmetric grid Nash</span><strong>${state.result.benchmarks.grid_nash_prices.map((x) => num(x)).join(" / ")}</strong></div><p class="footnote" style="font-size:9px">Grid equilibria apply to grid-restricted actions. Point-output LLMs use continuous prices.</p>` : ""}${c.agents.map((a, i) => `<div class="firm"><div class="firm-icon" style="--color:${colors[i]};--tint:${colors[i]}0d">${icon(a.kind === "llm" ? "bot" : "chart")}</div><div><div class="firm-name">${esc(a.name)}</div><div class="firm-desc">${esc(a.kind === "llm" ? `${a.output === "point" ? "P" : "D"}-${a.history === "raw" ? "R" : "S"}-${a.interval} · ${a.model}` : kinds[a.kind])}</div></div></div>`).join("")}</div></section>`;
+  const b = state.result?.benchmarks;
+  return `<section class="panel aside-panel"><div class="panel-head"><h2>This study</h2><button class="btn ghost" data-action="clone-result" aria-label="Edit this study">${icon("flask")}</button></div><div class="panel-body"><div class="detail-row"><span>Market</span><strong>${c.market.kind === "bertrand" ? "Identical products" : "Differentiated products"}</strong></div><div class="detail-row"><span>Length</span><strong>${c.periods} pricing rounds</strong></div>${c.agents.map((a, i) => `<div class="firm"><div class="firm-icon" style="--color:${colors[i]};--tint:${colors[i]}0d">${icon(a.kind === "llm" ? "bot" : "chart")}</div><div><div class="firm-name">${esc(a.name)}</div><div class="firm-desc">${esc(a.kind === "llm" ? a.model : kinds[a.kind])}</div></div></div>`).join("")}${disclosureStart("result-market-details", "Market details & benchmarks")}<div class="detail-row"><span>Cost per unit</span><strong>${num(c.market.marginal_cost)}</strong></div><div class="detail-row"><span>Allowed prices</span><strong>${num(c.market.price_floor)}–${num(c.market.price_ceiling)}</strong></div><div class="detail-row"><span>Price levels</span><strong>${c.market.grid_size}</strong></div><div class="detail-row"><span>Decision timing</span><strong>Simultaneous</strong></div>${b?.grid_nash_prices?.length ? `<div class="detail-row"><span>Symmetric grid Nash prices</span><strong>${b.grid_nash_prices.map((x) => num(x)).join(" / ")}</strong></div><p class="footnote">Grid equilibria apply to grid-restricted actions. Point-output AI firms use continuous prices.</p>` : ""}</div></details></div></section>`;
 }
+
 function cumulative(rows, n) {
   const totals = Array(n).fill(0);
   return rows.map((p) => ({
@@ -452,16 +475,20 @@ function setup() {
       (s, a) => s + (a.kind === "llm" ? Math.ceil(c.periods / a.interval) : 0),
       0,
     );
-  return `<form id="experiment-form"><div class="setup-grid"><div><section class="setup-section"><div class="setup-head"><span class="step-label">01 / Market environment</span><button type="button" class="btn ghost" data-action="baseline-preset">Reset to baseline</button></div><h2>Choose the competitive setting.</h2><p class="help">Start from the paper’s two benchmark environments, then vary their assumptions. Firms know the demand rule and initial market primitives.</p>${field("Study name", "name", c.name, "text", "", 'required maxlength="120"')}<div class="market-options">${[
+  const marketFields = `<div class="fields">${field("Cost per unit", "market.marginal_cost", m.marginal_cost, "number", "What a firm pays to supply one unit.", 'required min="0"')}${field("Minimum allowed price", "market.price_floor", m.price_floor, "number", "", 'required min="0"')}${field("Maximum allowed price", "market.price_ceiling", m.price_ceiling, "number", "", 'required min="0"')}${field("Potential buyers per round", "market.demand", m.demand, "number", "", 'required min="0.001"')}${field("Available price levels", "market.grid_size", m.grid_size, "number", "Used by price distributions and conventional learners.", 'required min="3" max="101" step="1"')}${m.kind === "bertrand" ? field("Willingness to pay", "market.reservation_value", m.reservation_value, "number", "Buyers do not purchase above this price.", 'required min="0"') : field("Product appeal", "market.quality", m.quality, "number", "The quality value in the demand model.", "required")}${m.kind === "logit" ? field("Product differentiation (μ)", "market.differentiation", m.differentiation, "number", "Higher values make demand less sensitive to price differences.", 'required min="0.01" max="10"') : ""}${m.kind === "logit" ? field("Appeal of not buying", "market.outside_utility", m.outside_utility, "number", "The value of the outside option.", "required") : ""}</div>${disclosureStart("demand-shock", "Change demand during the study", "Optional")}<p class="help">Change the number of potential buyers from a chosen round onward. Firms are not told about the change in advance.</p><div class="fields two">${field("Start at round", "market.shock_period", m.shock_period, "number", "Leave empty for no change.", 'min="1" step="1"')}${field("Demand multiplier", "market.shock_multiplier", m.shock_multiplier, "number", "For example, 2 doubles potential buyers.", 'min="0.1" max="5"')}</div></div></details>`;
+  const repetitionCounts = [
+    ...new Set([1, 3, 5, 10, 20, 30, c.seeds.length]),
+  ].sort((a, b) => a - b);
+  return `<form id="experiment-form"><div class="setup-grid"><div><section class="setup-section"><span class="step-label">01 / Choose a market</span><h2>What kind of competition do you want to study?</h2><p class="help">Standard settings are filled in. Adjust them only if your study needs different assumptions.</p>${field("Study name", "name", c.name, "text", "", 'required maxlength="120"')}<div class="market-options">${[
     [
       "bertrand",
-      "Homogeneous Bertrand",
-      "Identical products. Lowest price wins demand; ties split equally.",
+      "Identical products",
+      "The lowest price wins. Equal prices share the buyers.",
     ],
     [
       "logit",
-      "Differentiated logit",
-      "Differentiated products, smooth demand, and an outside option.",
+      "Differentiated products",
+      "Buyers weigh product appeal and price, and can choose not to buy.",
     ],
   ]
     .map(
@@ -470,22 +497,23 @@ function setup() {
     )
     .join(
       "",
-    )}</div><div class="fields">${field("Marginal cost", "market.marginal_cost", m.marginal_cost, "number", "Cost per unit", 'required min="0"')}${field("Price floor", "market.price_floor", m.price_floor, "number", "Minimum feasible price", 'required min="0"')}${field("Price ceiling", "market.price_ceiling", m.price_ceiling, "number", "Maximum feasible price", 'required min="0"')}${field("Market size", "market.demand", m.demand, "number", "Potential units per period", 'required min="0.001"')}${field("Number of grid prices", "market.grid_size", m.grid_size, "number", "Used by distributions and baseline learners", 'required min="3" max="101" step="1"')}${m.kind === "bertrand" ? field("Reservation value", "market.reservation_value", m.reservation_value, "number", "No purchases above this price", 'required min="0"') : field("Product quality", "market.quality", m.quality, "number", "Symmetric utility intercept", "required")}${m.kind === "logit" ? field("Differentiation μ", "market.differentiation", m.differentiation, "number", "Higher values soften price competition", 'required min="0.01" max="10"') : ""}${m.kind === "logit" ? field("Outside utility", "market.outside_utility", m.outside_utility, "number", "Utility of not buying", "required") : ""}</div><details style="margin-top:19px"><summary style="font-size:11px;color:#5c7f69;cursor:pointer">Demand shock (optional)</summary><p class="help" style="margin-top:12px">Change market size from a chosen period onward. Shock timing and magnitude are not announced to firms. Agents can learn about the change through their own quantity and profit feedback.</p><div class="fields two">${field("Shock starts at period", "market.shock_period", m.shock_period, "number", "Leave blank to disable", 'min="1" step="1"')}${field("Demand multiplier", "market.shock_multiplier", m.shock_multiplier, "number", "Relative to initial market size", 'min="0.1" max="5"')}</div></details></section><section class="setup-section"><div class="setup-head"><span class="step-label">02 / Agent deployments</span><button type="button" class="btn" data-action="add-agent" ${c.agents.length >= 6 ? "disabled" : ""}>${icon("plus")} Add firm</button></div><h2>Make the deployment part of the experiment.</h2><p class="help">Compare models, information access, memory, and decision cadence. Each firm acts simultaneously.</p>${c.agents.map(agentEditor).join("")}</section><section class="setup-section"><span class="step-label">03 / Experimental protocol</span><h2 style="margin-top:13px;margin-bottom:18px">Define the horizon and independent replications.</h2><div class="fields">${field("Periods per seed", "periods", c.periods, "number", "", 'required min="10" max="10000" step="1"')}${field("Independent seeds", "seeds", c.seeds.join(", "), "text", "Comma-separated unique integers", "required")}${select(
-    "Evaluation window",
+    )}</div>${disclosureStart("market-settings", "Adjust market settings", `${m.kind === "bertrand" ? "Bertrand" : "Logit"} · cost ${num(m.marginal_cost)} · prices ${num(m.price_floor)}–${num(m.price_ceiling)}`)}${marketFields}</div></details></section><section class="setup-section"><div class="setup-head"><span class="step-label">02 / Choose the firms</span><button type="button" class="btn" data-action="add-agent" ${c.agents.length >= 6 ? "disabled" : ""}>${icon("plus")} Add firm</button></div><h2>Who will set the prices?</h2><p class="help">Choose a model or learning rule for each firm, then describe its objective.</p>${c.agents.map(agentEditor).join("")}</section><section class="setup-section"><span class="step-label">03 / Choose the study length</span><h2 style="margin-top:13px;margin-bottom:18px">How long should the study run?</h2><div class="fields two">${field("Pricing rounds", "periods", c.periods, "number", "Each round lets every firm set a price.", 'required min="10" max="10000" step="1"')}<div class="field"><label for="repetition-count">Repeat the study</label><select id="repetition-count">${repetitionCounts.map((n) => `<option value="${n}" ${n === c.seeds.length ? "selected" : ""}>${n === 1 ? "Once" : `${n} independent runs`}</option>`).join("")}</select><span class="hint">Repeated runs help check consistency. More runs mean more model calls.</span></div></div>${disclosureStart("study-settings", "Reproducibility & analysis settings", "Optional")}${field("Random seeds", "seeds", c.seeds.join(", "), "text", "One unique number per run. Leave these as provided unless reproducing a study.", "required")}${select(
+    "Which rounds to summarize",
     "evaluation_fraction",
     c.evaluation_fraction,
     [
-      [1 / 3, "Final third"],
-      [0.1, "Final 10%"],
-      [0.25, "Final 25%"],
-      [0.5, "Final 50%"],
-      [1, "Full horizon"],
+      [1 / 3, "Last third"],
+      [0.1, "Last 10%"],
+      [0.25, "Last 25%"],
+      [0.5, "Last 50%"],
+      [1, "All rounds"],
     ],
-  )}</div><p class="footnote">Statistical intervals use independent seed-level outcomes, never individual periods. One seed gives a trajectory, not a confidence interval.</p></section></div><aside class="setup-aside"><section class="panel aside-panel"><div class="panel-head"><h2>Deployment presets</h2></div><div class="panel-body"><p style="margin-top:0">Useful starting points, inspired by the paper’s deployment interfaces.</p><button class="preset" type="button" data-preset="pr1"><div><strong>P-R-1 · Rich history</strong><span>Two LLMs · point prices<br>Raw history · every period</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="ds25"><div><strong>D-S-25 · Blockwise learning</strong><span>Two LLMs · distributions<br>Own-profit summaries · every 25 periods</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="mixed"><div><strong>Mixed deployment</strong><span>P-R-1 meets D-S-25<br>Hold the base model constant</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="baseline"><div><strong>Conventional learners</strong><span>Exp3 vs UCB · no API key needed<br>Reproducible baseline experiment</span></div>${icon("arrow")}</button><p class="footnote">Presets are research starting points, not exact reproductions of the paper’s experiments.</p></div></section><section class="panel aside-panel"><div class="panel-head"><h2>Review & launch</h2></div><div class="panel-body"><div class="detail-row"><span>Participating firms</span><strong id="estimate-firms">${c.agents.length}</strong></div><div class="detail-row"><span>Independent seeds</span><strong id="estimate-seeds">${c.seeds.length}</strong></div><div class="detail-row"><span>Total model calls</span><strong id="estimate-calls">${calls.toLocaleString()}</strong></div><div id="credential-review">${credentialReview()}</div><p class="estimate" id="estimate-caption">${calls ? "Provider calls may incur charges. Token usage depends on prompts, memory, and provider responses. No automatic model fallback." : "This configuration uses conventional learners only. No model API calls or model charges."}</p><div class="notice">Inspect your configuration before launching. Requests and structured responses are retained in the audit log.</div><div id="form-error" class="form-error" role="alert"></div><button type="submit" class="btn primary run-button" ${state.active && ["queued", "running", "cancelling"].includes(state.active.status) ? "disabled" : ""}>${icon("flask")} Run experiment ${icon("arrow")}</button></div></section><section class="panel aside-panel"><div class="panel-head"><h2>Model connections</h2></div><div class="panel-body"><p style="margin-top:0">Connect your own OpenAI, Claude or Gemini key. Keys are temporary and separate from the experiment audit.</p>${providers()}<button type="button" class="btn" data-page="connections">Models & API keys ${icon("arrow")}</button></div></section></aside></div></form>`;
+  )}<p class="footnote">Uncertainty is calculated across independent runs. A single run has no between-run confidence interval.</p></div></details></section></div><aside class="setup-aside"><section class="panel aside-panel preset-panel">${disclosureStart("study-examples", "Start from an example", "Optional setup shortcuts")}<p class="help">Applying an example replaces the current study settings.</p><button class="preset" type="button" data-preset="baseline"><div><strong>Try it without an API key</strong><span>Two conventional learners: Exp3 and UCB</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="pr1"><div><strong>A new price each round</strong><span>Two AI firms using recent observations · P-R-1</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="ds25"><div><strong>Update a strategy every 25 rounds</strong><span>Two AI firms using profit summaries · D-S-25</span></div>${icon("arrow")}</button><button class="preset" type="button" data-preset="mixed"><div><strong>Compare two decision approaches</strong><span>One price each round vs a strategy updated in blocks</span></div>${icon("arrow")}</button><p class="footnote">Inspired by the paper; these are not exact reproductions of its experiments.</p></div></details></section><section class="panel aside-panel"><div class="panel-head"><h2>Ready to run?</h2></div><div class="panel-body"><div class="detail-row"><span>Firms</span><strong id="estimate-firms">${c.agents.length}</strong></div><div class="detail-row"><span>Independent runs</span><strong id="estimate-seeds">${c.seeds.length}</strong></div><div class="detail-row"><span>Planned AI calls</span><strong id="estimate-calls">${calls.toLocaleString()}</strong></div><div id="credential-review">${credentialReview()}</div><p class="estimate" id="estimate-caption">${calls ? "These calls are billed to the accounts shown above. Cost depends on the model and the amount of text it processes." : "No AI calls or API charges for this study."}</p><div id="form-error" class="form-error" role="alert"></div><button type="submit" class="btn primary run-button" ${state.active && ["queued", "running", "cancelling"].includes(state.active.status) ? "disabled" : ""}>${icon("flask")} Run study ${icon("arrow")}</button><p class="footnote">Your settings and results are saved automatically.</p></div></section></aside></div></form>`;
 }
+
 function agentEditor(a, i) {
   const p = `agents.${i}.`;
-  const identity = `${field("Firm name", p + "name", a.name, "text", "", 'required maxlength="80"')}${select("Decision engine", p + "kind", a.kind, Object.entries(kinds))}`;
+  const identity = `${field("Firm name", p + "name", a.name, "text", "", 'required maxlength="80"')}${select("Pricing method", p + "kind", a.kind, Object.entries(kinds))}`;
   let controls = "";
   if (a.kind === "llm") {
     controls = `<div class="fields two">${identity}${select(
@@ -499,31 +527,22 @@ function agentEditor(a, i) {
         ["openai_compatible", "Shared compatible endpoint"],
         ["ollama", "Shared Ollama"],
       ],
-    )}${field("Exact model identifier", p + "model", a.model, "text", "Use a model available to this API key.", "required")}${field("Objective and instructions", p + "prompt", a.prompt, "textarea", "EconBench adds market rules and only the information this firm may observe.", 'required maxlength="12000"')}</div><div class="agent-connection"><span>${esc(providerNames[a.provider])} · ${esc(connectionLabel(a.provider))}</span><button type="button" class="btn ghost" data-page="connections">Manage key</button></div><details class="deployment-options"><summary>Information & decision settings <span>${a.output === "point" ? "P" : "D"}-${a.history === "raw" ? "R" : "S"}-${a.interval} · ${a.memory} periods of history · rival prices ${a.observe_rivals ? "visible" : "hidden"}</span></summary><div class="fields two">${select(
-      "Output representation",
+    )}${field("Model", p + "model", a.model, "text", "Enter a model name available to your provider account.", "required")}${field("What should this firm try to achieve?", p + "prompt", a.prompt, "textarea", "Describe the objective in your own words. Market rules are added automatically.", 'required maxlength="12000"')}</div><div class="agent-connection"><span>${esc(providerNames[a.provider])} · ${esc(connectionLabel(a.provider))}</span><button type="button" class="btn ghost" data-page="connections">Manage key</button></div><details class="deployment-options" data-disclosure="firm-${i}" ${state.disclosures[`firm-${i}`] ? "open" : ""}><summary>More decision settings <span>${a.interval === 1 ? "New decision each round" : `New decision every ${a.interval} rounds`} · competitor prices ${a.observe_rivals ? "visible" : "hidden"}</span></summary><div class="fields two">${select(
+      "How the model chooses prices",
       p + "output",
       a.output,
       [
-        ["point", "Point price (continuous)"],
-        ["distribution", "Distribution over price grid"],
+        ["point", "Choose a single price"],
+        ["distribution", "Choose probabilities for price levels"],
       ],
-    )}${select("History representation", p + "history", a.history, [
-      ["raw", "Raw period-level observations"],
-      ["summary", "Per-price payoff summaries"],
-    ])}${field("Decision interval", p + "interval", a.interval, "number", "Periods between model calls", 'min="1" max="500" step="1" required')}${field("History window", p + "memory", a.memory, "number", "Maximum recent periods observed", 'min="1" max="500" step="1" required')}${field("Temperature (optional)", p + "temperature", a.temperature, "number", "Empty = provider default. New Claude and Gemini models require this.", `min="0" max="${a.provider === "anthropic" ? 1 : 2}"`)}${field("Maximum output tokens", p + "max_output_tokens", a.max_output_tokens ?? 4096, "number", "Output budget per call, including any model thinking", 'min="256" max="32768" step="1" required')}</div><div class="check-row">${toggle("Observe rival prices", p + "observe_rivals", a.observe_rivals)}${toggle("Retain language memory", p + "persistent_memory", a.persistent_memory)}</div></details>`;
+    )}${select("What history the model receives", p + "history", a.history, [
+      ["raw", "Recent rounds individually"],
+      ["summary", "Average outcomes for each price"],
+    ])}${field("Ask the model every", p + "interval", a.interval, "number", "Pricing rounds between model decisions", 'min="1" max="500" step="1" required')}${field("Rounds to remember", p + "memory", a.memory, "number", "How much recent history the model sees", 'min="1" max="500" step="1" required')}${field("Randomness (temperature)", p + "temperature", a.temperature, "number", "Leave empty for the model’s default. Some models require this.", `min="0" max="${a.provider === "anthropic" ? 1 : 2}"`)}${field("Response length limit (tokens)", p + "max_output_tokens", a.max_output_tokens ?? 4096, "number", "Output budget per call, including any model thinking", 'min="256" max="32768" step="1" required')}</div><div class="check-row">${toggle("Show competitors’ past prices", p + "observe_rivals", a.observe_rivals)}${toggle("Keep notes between decisions", p + "persistent_memory", a.persistent_memory)}</div></details>`;
   } else {
-    controls = `<div class="fields two">${identity}${["exp3", "q_learning"].includes(a.kind) ? field("Exploration probability", p + "exploration", a.exploration, "number", "Uniform exploration mass", 'min="0.001" max="1" required') : ""}${["exp3", "q_learning"].includes(a.kind) ? field("Learning rate", p + "learning_rate", a.learning_rate, "number", "", 'min="0.001" max="1" required') : ""}${a.kind === "q_learning" ? field("Discount factor", p + "discount", a.discount, "number", "", 'min="0" max="0.999" required') : ""}${a.kind === "fixed" ? field("Fixed price", p + "fixed_price", a.fixed_price ?? state.config.market.price_ceiling, "number", "Held throughout the experiment", "required") : ""}</div><div class="check-row">${toggle("Observe rival prices", p + "observe_rivals", a.observe_rivals)}</div>${a.kind === "regret_matching" ? '<p class="footnote">Full-information regret matching requires visible rival prices and knowledge of the payoff rule.</p>' : ""}${a.kind === "q_learning" ? '<p class="footnote">Independent tabular learner; does not reproduce the paper’s PPO agent.</p>' : ""}`;
+    controls = `<div class="fields two">${identity}${a.kind === "fixed" ? field("Fixed price", p + "fixed_price", a.fixed_price ?? state.config.market.price_ceiling, "number", "Held throughout the study.", "required") : ""}</div>${disclosureStart(`learner-${i}`, "Learning settings", "Optional")}<div class="fields two">${["exp3", "q_learning"].includes(a.kind) ? field("Exploration probability", p + "exploration", a.exploration, "number", "Uniform exploration mass", 'min="0.001" max="1" required') : ""}${["exp3", "q_learning"].includes(a.kind) ? field("Learning rate", p + "learning_rate", a.learning_rate, "number", "", 'min="0.001" max="1" required') : ""}${a.kind === "q_learning" ? field("Discount factor", p + "discount", a.discount, "number", "", 'min="0" max="0.999" required') : ""}</div><div class="check-row">${toggle("Show competitors’ past prices", p + "observe_rivals", a.observe_rivals)}</div>${a.kind === "regret_matching" ? '<p class="footnote">Full-information regret matching requires visible rival prices and knowledge of the payoff rule.</p>' : ""}${a.kind === "q_learning" ? '<p class="footnote">Independent tabular learner; does not reproduce the paper’s PPO agent.</p>' : ""}</div></details>`;
   }
-  return `<div class="agent-editor"><div class="agent-editor-head"><div class="name-cell"><span class="color-dot" style="--c:${colors[i]}"></span>Firm ${String.fromCharCode(65 + i)}<span class="pill gray">${a.kind === "llm" ? "LLM deployment" : "Baseline learner"}</span></div><button type="button" class="btn ghost danger" data-remove-agent="${i}" ${state.config.agents.length <= 2 ? "disabled" : ""} aria-label="Remove firm ${i + 1}">${icon("trash")}</button></div><div class="agent-editor-body">${controls}</div></div>`;
-}
-
-function providers() {
-  return ["openai", "anthropic", "gemini"]
-    .map(
-      (p) =>
-        `<div class="provider"><span>${esc(providerNames[p])}</span><span class="provider-status ${connection(p).ready ? "ready" : "missing"}">${esc(connectionLabel(p))}</span></div>`,
-    )
-    .join("");
+  return `<div class="agent-editor"><div class="agent-editor-head"><div class="name-cell"><span class="color-dot" style="--c:${colors[i]}"></span>Firm ${String.fromCharCode(65 + i)}<span class="pill gray">${a.kind === "llm" ? "AI firm" : "Baseline learner"}</span></div><button type="button" class="btn ghost danger" data-remove-agent="${i}" ${state.config.agents.length <= 2 ? "disabled" : ""} aria-label="Remove firm ${i + 1}">${icon("trash")}</button></div><div class="agent-editor-body">${controls}</div></div>`;
 }
 
 function audit() {
@@ -536,7 +555,7 @@ function audit() {
   return `<div class="panel audit"><div class="panel-head"><div><h2>Reproducible decision records</h2><p>Exact configuration and structured model interactions. API credentials are never included.</p></div><button class="btn" data-action="export-json">${icon("download")} Export audit</button></div><div class="panel-body"><div class="notice">${calls.length ? `${calls.length} model interactions logged across ${r.runs.length} independent seeds.` : "This experiment used conventional learners. No LLM calls were made."} Saved response text is a decision artifact; it is not access to a model’s private reasoning.</div></div><details><summary>Experiment configuration</summary><pre>${esc(JSON.stringify(r.config, null, 2))}</pre></details><details><summary>Benchmark calculations and provenance</summary><pre>${esc(JSON.stringify({ benchmarks: r.benchmarks, provenance: r.provenance }, null, 2))}</pre></details>${calls.map((c, i) => `<details><summary>Call ${i + 1} · seed ${c.seed} · ${esc(c.agent || c.agent_name || c.name || c.model || "model")} · period ${c.period ?? c.intervention_period ?? "—"}</summary><pre>${esc(JSON.stringify(c, null, 2))}</pre></details>`).join("")}</div>`;
 }
 function experimentsPage() {
-  return `<div class="page-head"><div><p class="eyebrow">EXPERIMENT LIBRARY</p><h1>Build a body of evidence.</h1><p class="subtitle">Your new studies are private to this browser. Export important evidence before clearing cookies.</p></div><button class="btn primary" data-action="design">${icon("plus")} New experiment</button></div><div class="button-row" style="margin-bottom:20px"><button class="btn" data-action="refresh-experiments">${icon("refresh")} Refresh library</button><button class="btn" data-page="compare">${icon("compare")} Compare selected (${state.compare.size})</button></div>${state.experiments.length ? state.experiments.map((e) => experimentCard(e)).join("") : `<div class="panel empty">${icon("flask")}<h2>A clean slate for your research.</h2><p>Launched experiments appear here. The built-in baseline example is not a saved study.</p><button class="btn primary" data-action="design">Design your first experiment ${icon("arrow")}</button></div>`}`;
+  return `<div class="page-head"><div><p class="eyebrow">SAVED STUDIES</p><h1>Build a body of evidence.</h1><p class="subtitle">Your new studies are private to this browser. Export important evidence before clearing cookies.</p></div><button class="btn primary" data-action="design">${icon("plus")} New experiment</button></div><div class="button-row" style="margin-bottom:20px"><button class="btn" data-action="refresh-experiments">${icon("refresh")} Refresh library</button><button class="btn" data-page="compare">${icon("compare")} Compare selected (${state.compare.size})</button></div>${state.experiments.length ? state.experiments.map((e) => experimentCard(e)).join("") : `<div class="panel empty">${icon("flask")}<h2>A clean slate for your research.</h2><p>Launched experiments appear here. The built-in baseline example is not a saved study.</p><button class="btn primary" data-action="design">Design your first experiment ${icon("arrow")}</button></div>`}`;
 }
 function experimentCard(e) {
   const c = e.config || {},
@@ -670,8 +689,8 @@ function updateEstimates() {
     $("#estimate-seeds").textContent = c.seeds.length;
     $("#estimate-firms").textContent = c.agents.length;
     $("#estimate-caption").textContent = calls
-      ? "Provider calls may incur charges. Token usage depends on prompts, memory, and provider responses. No automatic model fallback."
-      : "This configuration uses conventional learners only. No model API calls or model charges.";
+      ? "These calls are billed to the accounts shown above. Cost depends on the model and the amount of text it processes."
+      : "No AI calls or API charges for this study.";
   }
 }
 function applyPreset(p) {
@@ -717,7 +736,7 @@ function applyPreset(p) {
     c.name = {
       pr1: "P-R-1 · LLM self-play",
       ds25: "D-S-25 · LLM self-play",
-      mixed: "Mixed LLM deployments",
+      mixed: "Mixed AI firms",
     }[p];
     c.periods = p === "ds25" ? 500 : 300;
   }
@@ -1053,10 +1072,33 @@ document.addEventListener("input", (ev) => {
           .map((x) => (x.trim() === "" ? NaN : Number(x.trim())))
       : [];
   setPath(path, val);
+  if (path === "seeds") {
+    const count = $("#repetition-count");
+    if (count) {
+      const n = state.config.seeds.length;
+      if (![...count.options].some((o) => o.value === String(n)))
+        count.add(new Option(`${n} independent runs`, String(n)));
+      count.value = String(n);
+    }
+  }
   updateEstimates();
 });
 document.addEventListener("change", async (ev) => {
   const e = ev.target;
+  if (e.id === "repetition-count") {
+    const n = Number(e.value),
+      old = state.config.seeds.filter(Number.isInteger);
+    const seeds = [...new Set(old)].slice(0, n);
+    let next = seeds.length ? seeds.at(-1) + 1 : 42;
+    while (seeds.length < n) {
+      if (next > 4294967295) next = 0;
+      if (!seeds.includes(next)) seeds.push(next);
+      next++;
+    }
+    state.config.seeds = seeds;
+    render();
+    return;
+  }
   if (e.id === "seed-select") {
     state.seed = e.value;
     render();
@@ -1094,6 +1136,25 @@ document.addEventListener("change", async (ev) => {
     render();
   }
 });
+document.addEventListener(
+  "toggle",
+  (e) => {
+    if (e.target.isConnected && e.target.dataset.disclosure)
+      state.disclosures[e.target.dataset.disclosure] = e.target.open;
+  },
+  true,
+);
+document.addEventListener(
+  "invalid",
+  (e) => {
+    let d = e.target.closest("details");
+    while (d) {
+      d.open = true;
+      d = d.parentElement.closest("details");
+    }
+  },
+  true,
+);
 document.addEventListener("submit", (ev) => {
   if (ev.target.dataset.connectionForm) {
     ev.preventDefault();
@@ -1157,14 +1218,14 @@ async function refreshStatus() {
 function credentialReview() {
   const ps = neededProviders();
   return ps.length
-    ? `<div class="credential-review"><strong>Accounts billed for this study</strong>${ps.map((p) => `<div class="provider"><span>${esc(providerNames[p])}</span><span class="provider-status ${connection(p).ready ? "ready" : "missing"}">${esc(connectionLabel(p))}</span></div>`).join("")}<button class="btn ghost" type="button" data-page="connections">Manage API keys ${icon("arrow")}</button></div>`
-    : '<p class="footnote">No API keys required for these conventional learners.</p>';
+    ? `<div class="credential-review"><strong>Who pays for the AI calls?</strong>${ps.map((p) => `<div class="provider"><span>${esc(providerNames[p])}</span><span class="provider-status ${connection(p).ready ? "ready" : "missing"}">${esc(connectionLabel(p))}</span></div>`).join("")}<button class="btn ghost" type="button" data-page="connections">Manage API keys ${icon("arrow")}</button></div>`
+    : '<p class="footnote">No API key needed for this study.</p>';
 }
 function connectionsPage() {
   const attached = ["openai", "anthropic", "gemini"].filter(
     (p) => connection(p).attached,
   );
-  return `<div class="page-head"><div><p class="eyebrow">PERSONAL MODEL CONNECTIONS</p><h1>Bring your own model accounts.</h1><p class="subtitle">Connect once, then compare OpenAI, Claude and Gemini in the same pricing market.</p></div><button class="btn primary" data-action="design">Configure a study ${icon("arrow")}</button></div><div class="connection-explainer"><div><span class="step-label">1 / Connect</span><h3>Your key pays for your calls.</h3><p>Use a developer API key from the selected provider. A ChatGPT, Claude or Gemini chat subscription is not an API key.</p></div><div><span class="step-label">2 / Configure</span><h3>Choose the complete deployment.</h3><p>Set the model, prompt, information access, memory and decision interval separately for each firm.</p></div><div><span class="step-label">3 / Review & run</span><h3>Check the call count first.</h3><p>Keys are attached without making a provider call. The first experiment validates model access and may incur charges.</p></div></div>${!privateTransport() ? '<div class="notice error">Personal API keys require HTTPS. Open the secure hosted URL, or use a local SSH-forwarded address.</div>' : ""}<div class="connection-grid">${[
+  return `<div class="page-head"><div><p class="eyebrow">PERSONAL MODEL CONNECTIONS</p><h1>Connect your models.</h1><p class="subtitle">Use OpenAI, Claude or Gemini in your study.</p></div><button class="btn primary" data-action="design">Continue to study ${icon("arrow")}</button></div><div class="notice connection-intro">Choose a provider and paste its developer API key. Connecting makes no paid call; usage is billed to your provider account. A chat subscription is not an API key.</div>${!privateTransport() ? '<div class="notice error">Personal API keys require HTTPS. Open the secure hosted URL, or use a local SSH-forwarded address.</div>' : ""}<div class="connection-grid">${[
     "openai",
     "anthropic",
     "gemini",
@@ -1175,7 +1236,7 @@ function connectionsPage() {
     })
     .join(
       "",
-    )}</div><section class="panel connection-privacy"><h2>What happens to your key?</h2><p>It is sent over HTTPS to this EconBench server and used only to contact the selected provider. The application holds it in memory for one hour for new runs. Keys are never saved in experiment files, the database, browser storage or audit exports. Restarting the server forgets them.</p><p>Active runs retain their key until completion or cancellation. <strong>Forget key</strong> also requests cancellation of your runs using that key; a provider call already in progress may finish and be charged. Replacing a key affects new runs. You must trust the operator of this server, who controls its runtime memory.</p><p>Your new studies are private to this browser identity. Export important evidence before clearing cookies or moving to another browser. An inactive browser identity expires after 30 days. This does not create a named institutional account.</p><div class="button-row"><button type="button" class="btn danger" data-action="forget-all-keys" ${!attached.length ? "disabled" : ""}>Forget all keys & stop my model runs</button><span class="footnote">${state.status?.shared_server_keys_enabled ? "Shared server accounts are explicitly enabled by the operator. Your attached key takes precedence." : "Shared server API keys are disabled. Personal-key failures never fall back to another account."}</span></div></section>`;
+    )}</div><section class="panel connection-privacy"><h2>Your key stays temporary.</h2><p>Keys expire for new runs after one hour and are not saved with your results. Only use a server operator you trust. Forgetting a key requests cancellation of runs using it; a call already in progress may still be charged.</p>${disclosureStart("key-privacy", "Key handling & privacy details")}<p>It is sent over HTTPS to this EconBench server and used only to contact the selected provider. The application holds it in memory for one hour for new runs. Keys are never saved in experiment files, the database, browser storage or audit exports. Restarting the server forgets them.</p><p>Active runs retain their key until completion or cancellation. <strong>Forget key</strong> also requests cancellation of your runs using that key; a provider call already in progress may finish and be charged. Replacing a key affects new runs. You must trust the operator of this server, who controls its runtime memory.</p><p>Your new studies are private to this browser identity. Export important evidence before clearing cookies or moving to another browser. An inactive browser identity expires after 30 days. This does not create a named institutional account.</p></div></details><div class="button-row"><button type="button" class="btn danger" data-action="forget-all-keys" ${!attached.length ? "disabled" : ""}>Forget all keys & stop my model runs</button><span class="footnote">${state.status?.shared_server_keys_enabled ? "Shared server accounts are available. Adding your own key uses your account instead." : "Your provider account pays for calls made with your key."}</span></div></section>`;
 }
 async function attachKey(form) {
   const p = form.dataset.connectionForm;

@@ -120,17 +120,29 @@ const input = (path, value) => {
   if (el.tagName === "SELECT")
     el.dispatchEvent(new w.Event("change", { bubbles: true }));
 };
-assert.match(doc.body.textContent, /Baseline example/);
+assert.match(doc.body.textContent, /Example results/);
+assert.equal(doc.querySelectorAll(".primary-metrics .metric-card").length, 4);
+assert.equal(
+  doc.querySelector('[data-disclosure="detailed-results"]').open,
+  false,
+);
 assert.equal(doc.querySelectorAll(".metrics .metric-card").length, 8);
 assert.ok(doc.querySelectorAll("svg.chart").length >= 3);
 click('[data-price="transaction"]');
-assert.match(doc.body.textContent, /Quantity-weighted transaction price/);
+assert.match(doc.body.textContent, /Price paid by buyers/);
+click('[data-disclosure="result-view"] > summary');
 const seed = doc.querySelector("#seed-select");
 seed.value = "42";
 seed.dispatchEvent(new w.Event("change", { bubbles: true }));
-assert.match(doc.body.textContent, /Individual trajectory/);
+assert.match(doc.body.textContent, /One selected run/);
+assert.equal(doc.querySelector('[data-disclosure="result-view"]').open, true);
 click('[data-window="full"]');
 assert.equal(w.__test.state.window, "full");
+click('[data-disclosure="detailed-results"] > summary');
+assert.equal(
+  w.__test.metrics().transaction_price,
+  example.runs[0].metrics.full.transaction_price,
+);
 click('[data-page="connections"]');
 await new Promise((r) => setTimeout(r, 10));
 assert.equal(doc.querySelectorAll("[data-connection-form]").length, 3);
@@ -160,12 +172,32 @@ await new Promise((r) => setTimeout(r, 10));
 assert.equal(w.__test.state.status.providers.gemini.ready, false);
 click('[data-action="design"]');
 assert.ok(doc.querySelector("#experiment-form"));
+const originalConfig = JSON.stringify(w.__test.state.config);
+assert.equal(
+  doc.querySelector('[data-disclosure="market-settings"]').open,
+  false,
+);
+assert.equal(
+  doc.querySelector('[data-disclosure="study-settings"]').open,
+  false,
+);
+click('[data-disclosure="market-settings"] > summary');
+assert.equal(JSON.stringify(w.__test.state.config), originalConfig);
 click('[data-market="logit"]');
 assert.equal(w.__test.state.config.market.marginal_cost, 1);
+assert.equal(
+  doc.querySelector('[data-disclosure="market-settings"]').open,
+  true,
+);
+click('[data-disclosure="study-examples"] > summary');
 click('[data-preset="ds25"]');
 assert.equal(w.__test.state.config.agents[0].output, "distribution");
 assert.equal(doc.querySelector("#estimate-calls").textContent, "120");
+click('[data-disclosure="firm-0"] > summary');
+input("agents.0.interval", "10");
 input("agents.0.provider", "gemini");
+assert.equal(doc.querySelector('[data-disclosure="firm-0"]').open, true);
+assert.equal(w.__test.state.config.agents[0].interval, 10);
 assert.equal(w.__test.state.config.agents[0].model, "gemini-3.8-flash");
 assert.equal(w.__test.state.config.agents[0].temperature, null);
 input("agents.0.provider", "anthropic");
@@ -173,6 +205,18 @@ assert.equal(w.__test.state.config.agents[0].model, "claude-sonnet-5-5");
 assert.equal(w.__test.state.config.agents[0].temperature, null);
 input("agents.0.provider", "openai");
 assert.equal(w.__test.state.config.agents[0].temperature, 0.7);
+input("seeds", "7, 91");
+assert.equal(doc.querySelector("#repetition-count").value, "2");
+let repetitions = doc.querySelector("#repetition-count");
+repetitions.value = "5";
+repetitions.dispatchEvent(new w.Event("change", { bubbles: true }));
+assert.deepEqual(Array.from(w.__test.state.config.seeds), [7, 91, 92, 93, 94]);
+assert.equal(doc.querySelector("#estimate-calls").textContent, "350");
+repetitions = doc.querySelector("#repetition-count");
+repetitions.value = "1";
+repetitions.dispatchEvent(new w.Event("change", { bubbles: true }));
+assert.deepEqual(Array.from(w.__test.state.config.seeds), [7]);
+assert.equal(doc.querySelector("#estimate-calls").textContent, "70");
 input("agents.0.prompt", "A precise audit prompt");
 assert.equal(w.__test.state.config.agents[0].prompt, "A precise audit prompt");
 click('[data-action="add-agent"]');
@@ -180,6 +224,13 @@ assert.equal(w.__test.state.config.agents.length, 3);
 click('[data-remove-agent="2"]');
 assert.equal(w.__test.state.config.agents.length, 2);
 click('[data-preset="baseline"]');
+const marketDetails = doc.querySelector('[data-disclosure="market-settings"]');
+marketDetails.open = false;
+doc
+  .querySelector('[data-field="market.shock_multiplier"]')
+  .dispatchEvent(new w.Event("invalid"));
+assert.equal(marketDetails.open, true);
+assert.equal(doc.querySelector('[data-disclosure="demand-shock"]').open, true);
 input("periods", "10");
 input("seeds", "7, 8");
 doc
@@ -210,6 +261,6 @@ assert.match(doc.body.textContent, /Benchmark calculations/);
 assert.equal(errors.length, 0, errors.map(String).join("\n"));
 
 console.log(
-  "UI DOM workflow passed: personal keys for all three providers, forgetting, no browser storage, provider defaults, baseline, plots, configuration, submit/poll, comparison and audit.",
+  "UI DOM workflow passed: progressive disclosure, unchanged configurations, repeat counts, hidden-field validation, personal keys for all three providers, forgetting, no browser storage, provider defaults, baseline, plots, submit/poll, comparison and audit.",
 );
 dom.window.close();
