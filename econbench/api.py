@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .auth import WorkspaceAuthMiddleware, auth_configuration_valid
+from .http_security import RequestBodyLimitMiddleware
 from .schema import AgentConfig, ExperimentConfig
 from .storage import Store
 from .credentials import (
@@ -58,6 +59,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="EconBench", version=__version__, lifespan=lifespan)
+app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(BrowserSessionMiddleware)
 app.add_middleware(WorkspaceAuthMiddleware)
 store = Store(os.environ.get("ECONBENCH_DATA_DIR", ".econbench"))
@@ -79,6 +81,10 @@ async def same_origin_writes(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
     )
@@ -116,12 +122,14 @@ async def validation_error(request: Request, exc: RequestValidationError):
     )
 
 
-def connection_status(owner):
+def connection_status(owner, server_providers=None):
     from .agents import provider_readiness
 
     personal = vault.snapshot(owner)
     private_ready = provider_readiness(personal)
-    shared = provider_readiness() if server_keys_allowed() else {}
+    shared = provider_readiness() if server_keys_allowed(server_providers) else {}
+    if server_providers is not None:
+        shared = {p: info for p, info in shared.items() if p in server_providers}
     metadata = vault.status(owner)
     output = {}
     for provider, item in private_ready.items():
@@ -153,11 +161,16 @@ def connection_status(owner):
 def status(request: Request):
     return {
         "version": __version__,
-        "providers": connection_status(request.state.owner),
+        "providers": connection_status(
+            request.state.owner, getattr(request.state, "server_providers", None)
+        ),
         "execution": "python-server",
         "max_parallel_runs": 2,
         "personal_key_ttl_seconds": KEY_TTL_SECONDS,
-        "shared_server_keys_enabled": server_keys_allowed(),
+        "shared_server_keys_enabled": server_keys_allowed(
+            getattr(request.state, "server_providers", None)
+        ),
+        "username": getattr(request.state, "username", None),
         "private_browser_workspace": True,
     }
 
@@ -166,10 +179,14 @@ def status(request: Request):
 def attach_credential(data: CredentialSubmission, request: Request):
     require_private_transport(request)
     vault.put(request.state.owner, data.provider, data.api_key.get_secret_value())
-    return {"providers": connection_status(request.state.owner)}
+    return {
+        "providers": connection_status(
+            request.state.owner, getattr(request.state, "server_providers", None)
+        )
+    }
 
 
-def forget_credentials(owner, provider=None):
+def forget_credentials(owner, provider=None, server_providers=None):
     # Revoke future launches and stop future calls in jobs using this personal
     # key. An already transmitted provider request cannot be recalled.
     cancelled = 0
@@ -185,19 +202,27 @@ def forget_credentials(owner, provider=None):
                 cancel_events[job_id].set()
                 store.update(job_id, status="cancelling")
                 cancelled += 1
-    return {"providers": connection_status(owner), "cancellation_requests": cancelled}
+    return {
+        "providers": connection_status(owner, server_providers),
+        "cancellation_requests": cancelled,
+    }
 
 
 @app.delete("/api/credentials")
 def forget_all_credentials(request: Request):
-    return forget_credentials(request.state.owner)
+    return forget_credentials(
+        request.state.owner,
+        server_providers=getattr(request.state, "server_providers", None),
+    )
 
 
 @app.delete("/api/credentials/{provider}")
 def forget_credential(provider: str, request: Request):
     if provider not in PERSONAL_PROVIDERS:
         raise HTTPException(404, "Provider not found")
-    return forget_credentials(request.state.owner, provider)
+    return forget_credentials(
+        request.state.owner, provider, getattr(request.state, "server_providers", None)
+    )
 
 
 def public_job(item):
@@ -232,7 +257,7 @@ def create_experiment(config: ExperimentConfig, request: Request):
 def _create_experiment(config, request):
     owner = request.state.owner
     personal = vault.snapshot(owner)
-    ready = connection_status(owner)
+    ready = connection_status(owner, getattr(request.state, "server_providers", None))
     keys, sources = {}, {}
     for agent in config.agents:
         if agent.kind != "llm":
@@ -485,6 +510,11 @@ def report(result):
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

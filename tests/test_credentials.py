@@ -28,6 +28,7 @@ B = "personal-fixture-key-BBBBBBBB"
 def clients(tmp_path, monkeypatch):
     for name in (
         "ECONBENCH_PASSWORD",
+        "ECONBENCH_USERS_FILE",
         "ECONBENCH_REQUIRE_AUTH",
         "ECONBENCH_ALLOW_SERVER_KEYS",
         "OPENAI_API_KEY",
@@ -226,6 +227,68 @@ def test_server_keys_opt_in_and_personal_failure_never_falls_back(clients, monke
     assert seen == [A]
     assert A not in str(job)
     assert os.environ["OPENAI_API_KEY"] == "server-fixture-never-use"
+
+
+def test_account_provider_permissions_and_cookie_reuse(clients, monkeypatch, tmp_path):
+    from test_auth import basic
+
+    path = tmp_path / "users.json"
+    path.write_text(json.dumps({
+        "researcher": {"password": "funded-secret", "server_providers": ["anthropic"]},
+        "guest": {"password": "guest-secret", "server_providers": []},
+    }))
+    monkeypatch.setenv("ECONBENCH_USERS_FILE", str(path))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "server-anthropic-fixture")
+    monkeypatch.setenv("OPENAI_API_KEY", "server-openai-fixture")
+    # A global opt-in must never override a named account's restrictions.
+    monkeypatch.setenv("ECONBENCH_ALLOW_SERVER_KEYS", "true")
+    first, second = clients
+    first.headers.update(basic("researcher", "funded-secret"))
+    second.headers.update(basic("guest", "guest-secret"))
+    funded = first.get("/api/status").json()
+    assert funded["providers"]["anthropic"]["source"] == "server"
+    assert not funded["providers"]["openai"]["ready"]
+    assert funded["shared_server_keys_enabled"]
+    guest = second.get("/api/status").json()
+    assert not guest["providers"]["anthropic"]["ready"]
+    assert not guest["shared_server_keys_enabled"]
+    assert second.post("/api/experiments", json=config("anthropic")).status_code == 422
+    assert first.post("/api/experiments", json=config("openai")).status_code == 422
+
+    seen = []
+    def run_stub(cfg, **kwargs):
+        seen.append(dict(kwargs["credentials"]))
+        return {"config": cfg.model_dump()}
+
+    with patch("econbench.engine.run_experiment", side_effect=run_stub):
+        response = first.post("/api/experiments", json=config("anthropic"))
+        assert response.status_code == 202
+        job_id = response.json()["id"]
+        assert await_job(first, job_id)["status"] == "completed"
+        assert seen == [{"anthropic": "server-anthropic-fixture"}]
+        connect(first, provider="anthropic", key=A)
+        response = first.post("/api/experiments", json=config("anthropic"))
+        assert response.json()["credential_sources"] == {"anthropic": "personal"}
+        assert await_job(first, response.json()["id"])["status"] == "completed"
+        assert seen[-1] == {"anthropic": A}
+
+        # Switching accounts in the same browser must not inherit keys or jobs.
+        first.headers.update(basic("guest", "guest-secret"))
+        assert not first.get("/api/status").json()["providers"]["anthropic"]["ready"]
+        assert first.get(f"/api/experiments/{job_id}").status_code == 404
+        assert first.get("/api/experiments").json() == []
+        assert first.post("/api/experiments", json=config("anthropic")).status_code == 422
+        connect(first, provider="anthropic", key=B)
+        response = first.post("/api/experiments", json=config("anthropic"))
+        assert response.status_code == 202
+        assert await_job(first, response.json()["id"])["status"] == "completed"
+        assert seen[-1] == {"anthropic": B}
+        cleared = first.delete("/api/credentials").json()
+        assert not cleared["providers"]["anthropic"]["ready"]
+        first.headers.update(basic("researcher", "funded-secret"))
+        cleared = first.delete("/api/credentials/anthropic").json()
+        assert cleared["providers"]["anthropic"]["source"] == "server"
+    assert "server-anthropic-fixture" not in first.get("/api/status").text
 
 
 def test_reject_keys_in_prompt_before_persisting(clients):

@@ -2,10 +2,13 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 
 def main():
+    # Research records, account files and exports are private to this OS user.
+    os.umask(0o077)
     parser = argparse.ArgumentParser(description="EconBench pricing arena")
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="Open the experiment UI and API")
@@ -49,6 +52,10 @@ def main():
             "econbench.api:app",
             host=getattr(args, "host", "127.0.0.1"),
             port=getattr(args, "port", 8000),
+            limit_concurrency=100,
+            backlog=128,
+            timeout_keep_alive=5,
+            server_header=False,
         )
 
 

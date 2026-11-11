@@ -12,7 +12,7 @@ from uuid import uuid4
 class Store:
     def __init__(self, directory):
         self.directory = Path(directory)
-        self.directory.mkdir(parents=True, exist_ok=True)
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock = threading.RLock()
         with self.connect() as db:
             db.execute(
@@ -101,7 +101,8 @@ class Store:
         data = json.dumps(result, allow_nan=False, separators=(",", ":"))
         target = self.directory / f"{job_id}.json"
         temp = target.with_suffix(".tmp")
-        with temp.open("w") as f:
+        descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())

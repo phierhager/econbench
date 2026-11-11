@@ -1,6 +1,7 @@
 """The hosted workspace must be private even when credentials are misconfigured."""
 
 import base64
+import json
 
 from fastapi.testclient import TestClient
 import pytest
@@ -10,7 +11,7 @@ from econbench import api
 
 @pytest.fixture(autouse=True)
 def clean_auth(monkeypatch):
-    for name in ("ECONBENCH_PASSWORD", "ECONBENCH_USERNAME", "ECONBENCH_REQUIRE_AUTH"):
+    for name in ("ECONBENCH_PASSWORD", "ECONBENCH_USERNAME", "ECONBENCH_REQUIRE_AUTH", "ECONBENCH_USERS_FILE"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -121,3 +122,46 @@ def test_protected_experiment_submission_and_export(monkeypatch, tmp_path):
     result = client.get(export, headers=basic()).json()
     assert result["config"] == config
     assert "workspace-secret" not in str(result)
+
+
+@pytest.mark.parametrize("path", ["/favicon.ico", "/static/favicon.svg"])
+def test_favicon_is_served_and_protected(monkeypatch, path):
+    client = TestClient(api.app)
+    assert client.get(path).status_code == 200
+    monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
+    assert client.get(path).status_code == 401
+    response = client.get(path, headers=basic())
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+
+
+@pytest.mark.parametrize("contents", ["broken json", "{}", "[]", '{"guest": {"password": ""}}', '{"guest": {"password": "secret", "server_providers": ["typo"]}}'])
+def test_invalid_account_file_fails_closed(monkeypatch, tmp_path, contents):
+    path = tmp_path / "users.json"
+    path.write_text(contents)
+    monkeypatch.setenv("ECONBENCH_USERS_FILE", str(path))
+    # Even valid legacy credentials must not bypass a broken account file.
+    monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
+    client = TestClient(api.app)
+    assert client.get("/", headers=basic()).status_code == 503
+    assert client.get("/healthz").status_code == 503
+    path.unlink()
+    assert client.get("/", headers=basic()).status_code == 503
+
+
+def test_named_accounts_require_their_own_credentials(monkeypatch, tmp_path):
+    path = tmp_path / "users.json"
+    path.write_text(json.dumps({
+        "researcher": {"password": "funded-secret", "server_providers": ["anthropic"]},
+        "guest": {"password": "guest-secret"},
+    }))
+    monkeypatch.setenv("ECONBENCH_USERS_FILE", str(path))
+    monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
+    client = TestClient(api.app)
+    for username, password in [("econbench", "workspace-secret"), ("guest", "funded-secret"), ("unknown", ""), ("", "")]:
+        assert client.get("/", headers=basic(username, password)).status_code == 401
+    for username, password in [("researcher", "funded-secret"), ("guest", "guest-secret")]:
+        response = client.get("/api/status", headers=basic(username, password))
+        assert response.status_code == 200
+        assert response.json()["username"] == username
+        assert password not in response.text

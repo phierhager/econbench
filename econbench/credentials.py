@@ -33,7 +33,9 @@ def environment_key(provider: str) -> str:
     return value
 
 
-def server_keys_allowed() -> bool:
+def server_keys_allowed(providers=None) -> bool:
+    if providers is not None:
+        return bool(providers)
     return os.getenv("ECONBENCH_ALLOW_SERVER_KEYS", "").lower() in ("1", "true", "yes")
 
 
@@ -82,9 +84,11 @@ class BrowserSessionMiddleware:
         new = not re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
         if new:
             token = secrets.token_urlsafe(32)
-        scope.setdefault("state", {})["owner"] = hashlib.sha256(
-            token.encode()
-        ).hexdigest()
+        state = scope.setdefault("state", {})
+        identity = token
+        if "username" in state:
+            identity = state["username"] + ":" + token
+        state["owner"] = hashlib.sha256(identity.encode()).hexdigest()
 
         async def with_cookie(message):
             if message["type"] == "http.response.start":

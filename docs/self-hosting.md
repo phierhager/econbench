@@ -76,6 +76,65 @@ directory, independently of the application process. Keep backups. Wait for
 experiments to finish before updating or stopping the service; incomplete runs
 are marked interrupted on restart. Run one process and one instance.
 
+## Two logins with different billing permissions
+
+To give one login access to your server's Anthropic key and another no server
+keys, run this once from the repository directory:
+
+```sh
+.venv/bin/python scripts/configure_accounts.py
+```
+
+The script prompts for two usernames (defaults: `researcher` and `guest`) and
+their passwords (at least 16 characters). It saves salted password hashes in
+`.econbench/users.json` with file permissions `0600`. Keep this file private
+and outside version control; the default location is already ignored by Git. The first account has
+`"server_providers": ["anthropic"]`; the second has `"server_providers": []`.
+Edit the file to change provider permissions. To replace both passwords, run
+`.venv/bin/python scripts/configure_accounts.py --reset-passwords`; for just one,
+use `--change-password USERNAME`. Changes apply to subsequent requests without
+restarting. Old plaintext files can be migrated with `--hash-existing` after
+stopping any older server version that does not support hashes.
+Invalid or missing configured
+files fail closed, including on `/healthz`.
+
+Stop the running app with Ctrl+C inside its tmux session after experiments finish,
+then start it with:
+
+```sh
+export ECONBENCH_USERS_FILE="$PWD/.econbench/users.json"
+read -r -s -p 'Server Anthropic API key: ' ANTHROPIC_API_KEY
+echo
+export ANTHROPIC_API_KEY
+.venv/bin/econbench serve --host 127.0.0.1 --port 8005
+```
+
+Port 8005 is appropriate when Apache forwards to that port on this same machine.
+Use the port configured for your deployment. These environment variables must
+be set again when starting a new shell or after reboot; tmux retains them while
+its session exists. Enter secrets in the server terminal, not in chat.
+
+`ECONBENCH_USERS_FILE` replaces the old single username/password login. Named
+accounts use their own provider permissions even if `ECONBENCH_ALLOW_SERVER_KEYS`
+is enabled. The Anthropic key remains in the server environment and is never
+returned to either browser. The second account can still run baselines or attach
+its own personal keys. Personal keys override server keys for new runs; removing
+a personal key restores the funded account's server connection.
+
+Browser workspaces and personal keys are bound to both the login and the browser
+cookie. Switching logins cannot inherit another account's new experiments or
+personal keys. Results still belong to the browser that created them; signing in
+on another browser does not synchronize them. Historical experiments created
+before browser ownership was introduced remain shared. These logins do not add
+institutional SSO or spending limits. Use separate browser profiles or a private
+window to test both accounts, since browsers cache HTTP Basic credentials.
+
+The favicon is served locally. An initial `401` before successful login is the
+normal HTTP Basic challenge; it must remain for the browser password prompt.
+
+See [security hardening](security-hardening.md) for login throttling, private
+file permissions, dependency checks, and the Apache hardening helper.
+
 ## Open it yourself through SSH
 
 On **your laptop**, in a separate terminal:
