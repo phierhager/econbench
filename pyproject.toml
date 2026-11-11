@@ -12,15 +12,25 @@ dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2.9,<3", "nu
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10"]
+# Native window: WebView2 (Windows) and WKWebView (macOS) come with pywebview;
+# Linux bundles Qt WebEngine so the program does not depend on system GTK.
+desktop = [
+    "pywebview>=6.2,<7",
+    "PyQt6>=6.7,<7; sys_platform == 'linux'",
+    "PyQt6-WebEngine>=6.7,<7; sys_platform == 'linux'",
+    "qtpy>=2.4,<3; sys_platform == 'linux'",
+]
+build = ["pyinstaller>=6.16,<7", "pillow>=11,<13"]
 
 [project.scripts]
 econbench = "econbench.cli:main"
+econbench-desktop = "econbench.desktop.main:main"
 
 [tool.setuptools.packages.find]
 include = ["econbench*"]
 
 [tool.setuptools.package-data]
-econbench = ["static/*"]
+econbench = ["static/*", "static/site/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

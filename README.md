@@ -4,6 +4,16 @@ An experiment arena for evaluating **deployed LLM pricing systems** against one 
 
 Built on the deployment-interface questions in [*How language model agents reshape price competition*](https://arxiv.org/abs/2610.21711). This is an independently written replacement for [`companion research implementation`](https://arxiv.org/abs/2610.21711), not a claim to reproduce its published estimates. The original research code, logs and paper remain in that repository. See [research foundation](docs/research-foundation.md) for provenance and precise differences.
 
+## Desktop programs
+
+Download EconBench for **Windows, macOS or Linux** from the landing page of a
+hosted EconBench site, or from this repository's GitHub Releases. Each program
+contains the engine and the same interface as the web workspace, in a native
+window, and stores experiments on your computer. Builds are created and tested
+end to end on each operating system in CI. See
+[desktop programs and downloads](docs/desktop.md) for building, testing,
+releasing, publishing on your site, and the desktop security model.
+
 ## Start the arena
 
 Python 3.11 or newer:
@@ -17,7 +27,7 @@ pip install -e '.[dev]'
 econbench serve
 ```
 
-Open **http://127.0.0.1:8000**. There is no JavaScript build step. Alternatively, `uv sync --extra dev` installs from the committed lockfile, then `uv run econbench serve`.
+Open **http://127.0.0.1:8000** for the public landing page and downloads, or **http://127.0.0.1:8000/app/** for the workspace. There is no JavaScript build step. Alternatively, `uv sync --extra dev` installs from the committed lockfile, then `uv run econbench serve`.
 
 The opening calibration is an actual, deterministic Exp3 × UCB simulation, clearly labeled as a baseline. The workspace lets you create LLM or baseline experiments. It never presents synthetic actions as a model run.
 

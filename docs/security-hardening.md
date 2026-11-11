@@ -26,6 +26,25 @@ every attack.
   frame restrictions and browser feature restrictions. The app's default bind
   address remains loopback. Authentication failures remain visible in logs.
 
+- The public landing page, its assets, `/downloads/*` and `/healthz` are the
+  only paths reachable without login, and only with `GET`/`HEAD`. Ambiguous
+  paths (`..`, `//`, backslashes, hidden files) are never public. Public pages
+  use a stricter content security policy with no inline styles or scripts.
+  They set no cookies, and their script inserts manifest text only as text.
+- Downloads are served only when they are listed in a validated manifest,
+  are regular files inside the downloads folder, and still have their published
+  size. `publish-downloads --checksums SHA256SUMS` refuses archives that do not
+  match the release checksums.
+- Interactive API documentation (`/docs`, `/redoc`, `/openapi.json`) is
+  disabled. Responses also set `Cross-Origin-Opener-Policy` and
+  `Cross-Origin-Resource-Policy` to `same-origin`.
+- Failed experiments log a redacted traceback for the operator. Users still
+  see only a generic message.
+- CI pins every third-party GitHub Action to a commit SHA, gives workflows
+  read-only repository tokens, and grants release-writing permission only to
+  the tagged-release job. Desktop security is described in
+  [desktop programs](desktop.md#security-model-of-the-desktop-program).
+
 The in-memory limiter resets on restart and does not prevent all distributed
 password guessing or denial of service. Strong unique passwords remain necessary.
 Institutional SSO/MFA or VPN restrictions provide additional protection. A funded

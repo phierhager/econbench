@@ -1,8 +1,10 @@
 {
   "name": "econbench-ui-checks",
   "private": true,
+  "type": "module",
   "scripts": {
-    "test:ui": "node tests/ui.mjs"
+    "test:ui": "node tests/ui.mjs",
+    "test:landing": "node tests/landing.mjs"
   },
   "devDependencies": {
     "jsdom": "31.0.0"

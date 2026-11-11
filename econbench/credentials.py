@@ -16,6 +16,8 @@ from typing import Literal
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 
+from .site import is_public_request
+
 PERSONAL_PROVIDERS = ("openai", "anthropic", "gemini")
 KEY_VARIABLES = {
     "openai": "OPENAI_API_KEY",
@@ -74,32 +76,33 @@ class BrowserSessionMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("path") == "/healthz":
+        if scope["type"] != "http" or is_public_request(scope):
             await self.app(scope, receive, send)
             return
+        state = scope.setdefault("state", {})
         request = Request(scope)
         local = local_hostname(request.url.hostname)
         cookie_name = "econbench_session" if local else "__Host-econbench_session"
-        token = request.cookies.get(cookie_name, "")
-        new = not re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
+        # Single-user desktop programs: their guard already authenticated the
+        # window, and records must survive restarts of its cookie store.
+        fixed = state.get("fixed_identity")
+        token = fixed or request.cookies.get(cookie_name, "")
+        new = not fixed and not re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
         if new:
             token = secrets.token_urlsafe(32)
-        state = scope.setdefault("state", {})
         identity = token
         if "username" in state:
             identity = state["username"] + ":" + token
         state["owner"] = hashlib.sha256(identity.encode()).hexdigest()
+        path = scope.get("path", "")
+        set_cookie = not fixed and (new or path.startswith("/api/") or path == "/app/")
 
         async def with_cookie(message):
             if message["type"] == "http.response.start":
                 from starlette.responses import Response
 
                 headers = list(message.get("headers", []))
-                if (
-                    new
-                    or scope.get("path", "").startswith("/api/")
-                    or scope.get("path") == "/"
-                ):
+                if set_cookie:
                     response = Response()
                     response.set_cookie(
                         cookie_name,
@@ -113,7 +116,7 @@ class BrowserSessionMiddleware:
                     headers.extend(
                         (k, v) for k, v in response.raw_headers if k == b"set-cookie"
                     )
-                if scope.get("path", "").startswith("/api/"):
+                if path.startswith("/api/"):
                     headers = [
                         (k, v) for k, v in headers if k.lower() != b"cache-control"
                     ]

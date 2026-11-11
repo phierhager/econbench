@@ -7,19 +7,21 @@ import csv
 from functools import lru_cache
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import threading
-from urllib.parse import urlsplit
+import traceback
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response, JSONResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .auth import WorkspaceAuthMiddleware, auth_configuration_valid
-from .http_security import RequestBodyLimitMiddleware
+from .http_security import RequestBodyLimitMiddleware, SecurityHeadersMiddleware
+from . import site
 from .schema import AgentConfig, ExperimentConfig
 from .storage import Store
 from .credentials import (
@@ -35,6 +37,7 @@ from .credentials import (
 )
 
 STATIC = Path(__file__).parent / "static"
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -58,10 +61,23 @@ async def lifespan(app):
             await cleanup
 
 
-app = FastAPI(title="EconBench", version=__version__, lifespan=lifespan)
+# Interactive API documentation would publish the endpoint map; it is not used.
+app = FastAPI(
+    title="EconBench",
+    version=__version__,
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    # Automatic slash redirects echo the Host header into Location headers on
+    # public paths; the only intended redirect (/app -> /app/) is explicit.
+    redirect_slashes=False,
+)
+# Starlette runs the most recently added middleware first.
 app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(BrowserSessionMiddleware)
 app.add_middleware(WorkspaceAuthMiddleware)
+app.add_middleware(SecurityHeadersMiddleware, is_public=site.is_public_path)
 store = Store(os.environ.get("ECONBENCH_DATA_DIR", ".econbench"))
 pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="econbench")
 cancel_events = {}
@@ -70,28 +86,7 @@ vault = CredentialVault()
 job_lock = threading.Lock()
 
 
-@app.middleware("http")
-async def same_origin_writes(request: Request, call_next):
-    if request.method in ("POST", "DELETE", "PUT", "PATCH"):
-        origin = request.headers.get("origin")
-        if origin and urlsplit(origin).netloc != request.headers.get("host"):
-            return Response(
-                "Cross-origin experiment mutations are disabled", status_code=403
-            )
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "same-origin"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-    if request.url.scheme == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
-    )
-    return response
-
-
-@app.get("/healthz")
+@app.api_route("/healthz", methods=["GET", "HEAD"])
 def health():
     valid = auth_configuration_valid()
     return Response(
@@ -338,6 +333,12 @@ def execute(job_id, config, event, keys=None, sources=None):
     except Exception as exc:
         from .agents import AgentError
 
+        # Full detail goes only to the operator's log; users see a safe summary.
+        log.error(
+            "Experiment %s failed:\n%s",
+            job_id,
+            redact("".join(traceback.format_exception(exc)), keys),
+        )
         with job_lock:
             if event.is_set():
                 store.update(job_id, status="cancelled")
@@ -507,12 +508,20 @@ def report(result):
     return "\n".join(lines) + "\n"
 
 
-@app.get("/")
-def index():
-    return FileResponse(STATIC / "index.html")
+site.install(app)
 
 
-@app.get("/favicon.ico", include_in_schema=False)
+@app.get("/app", include_in_schema=False)
+def workspace_redirect():
+    return RedirectResponse("/app/", status_code=308)
+
+
+@app.get("/app/", include_in_schema=False)
+def workspace():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
 def favicon():
     return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
 

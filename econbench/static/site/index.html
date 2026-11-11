@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#142b2c" />
+    <title>EconBench · Pricing competition laboratory</title>
+    <meta
+      name="description"
+      content="Download EconBench for Windows, macOS or Linux: an auditable laboratory for LLM pricing agents, market outcomes and consumer welfare."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+    <link rel="stylesheet" href="/site/landing.css" />
+    <script type="module" src="/site/landing.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/">
+        <img src="/favicon.ico" alt="" width="28" height="28" />
+        EconBench
+      </a>
+      <a class="ghost" href="/app/">Open web workspace</a>
+    </header>
+    <main>
+      <section class="hero">
+        <p class="eyebrow">Pricing competition laboratory</p>
+        <h1>Test how AI pricing agents compete, on your own computer.</h1>
+        <p class="lead">
+          Define a market, deploy LLM or learning-algorithm firms, run
+          independent seeds and export auditable evidence on prices, profits
+          and consumer welfare. The desktop program and the web workspace share
+          the same interface.
+        </p>
+        <div class="cta">
+          <a id="primary-download" class="button" href="#downloads">Download EconBench</a>
+          <span id="primary-note" class="note"></span>
+        </div>
+      </section>
+
+      <section id="downloads" aria-labelledby="downloads-title">
+        <h2 id="downloads-title">Downloads</h2>
+        <p id="release-line" class="muted">Loading available builds…</p>
+        <ul id="platforms" class="platforms"></ul>
+        <p class="muted small">
+          Before opening a download, compare its SHA-256 checksum with the
+          <code>SHA256SUMS</code> file and build attestation published on the
+          <a id="verify-link" href="#downloads" target="_blank" rel="noopener noreferrer">GitHub release</a>,
+          which is independent of this server. Experiments and results stay
+          on your computer. Model API calls use your own provider key, which
+          the program keeps only in memory.
+        </p>
+      </section>
+
+      <section class="features" aria-label="Capabilities">
+        <article>
+          <h3>Deploy any pricing system</h3>
+          <p>OpenAI, Claude, Gemini, compatible endpoints, Ollama, and classic learners such as Exp3, UCB and Q-learning.</p>
+        </article>
+        <article>
+          <h3>Measure what matters</h3>
+          <p>Price elevation, consumer and producer surplus, welfare, concentration and regret with seed-level confidence intervals.</p>
+        </article>
+        <article>
+          <h3>Audit every decision</h3>
+          <p>Exports retain configurations, prompts, structured model outputs, usage and timing for each period.</p>
+        </article>
+      </section>
+    </main>
+    <footer>
+      <span>EconBench</span>
+      <a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener noreferrer">Research foundation</a>
+      <a href="https://github.com/phierhager/econbench" target="_blank" rel="noopener noreferrer">Source code</a>
+    </footer>
+  </body>
+</html>

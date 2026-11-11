@@ -20,7 +20,7 @@ def basic(username="econbench", password="workspace-secret"):
     return {"Authorization": f"Basic {value}"}
 
 
-@pytest.mark.parametrize("path", ["/", "/static/app.js", "/api/status"])
+@pytest.mark.parametrize("path", ["/app/", "/static/app.js", "/api/status"])
 def test_local_mode_remains_open(path):
     assert (
         TestClient(api.app, base_url="https://testserver").get(path).status_code == 200
@@ -28,7 +28,7 @@ def test_local_mode_remains_open(path):
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/static/app.js", "/api/status", "/api/experiments"]
+    "path", ["/app/", "/static/app.js", "/api/status", "/api/experiments"]
 )
 def test_password_protects_entire_workspace(monkeypatch, path):
     monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
@@ -58,11 +58,11 @@ def test_malformed_credentials_challenge_instead_of_crashing(
 def test_username_and_password_are_both_required(monkeypatch):
     monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
     client = TestClient(api.app, base_url="https://testserver")
-    assert client.get("/", headers=basic(username="other")).status_code == 401
-    assert client.get("/", headers=basic(password="wrong")).status_code == 401
+    assert client.get("/app/", headers=basic(username="other")).status_code == 401
+    assert client.get("/app/", headers=basic(password="wrong")).status_code == 401
     monkeypatch.setenv("ECONBENCH_USERNAME", "researcher")
-    assert client.get("/", headers=basic()).status_code == 401
-    assert client.get("/", headers=basic(username="researcher")).status_code == 200
+    assert client.get("/app/", headers=basic()).status_code == 401
+    assert client.get("/app/", headers=basic(username="researcher")).status_code == 200
 
 
 def test_utf8_credentials_and_colon_in_password(monkeypatch):
@@ -78,7 +78,7 @@ def test_utf8_credentials_and_colon_in_password(monkeypatch):
 def test_required_auth_fails_closed_without_password(monkeypatch, required):
     monkeypatch.setenv("ECONBENCH_REQUIRE_AUTH", required)
     client = TestClient(api.app, base_url="https://testserver")
-    for path in ("/", "/api/status", "/static/app.js"):
+    for path in ("/app/", "/api/status", "/static/app.js"):
         assert client.get(path).status_code == 503
     health = client.get("/healthz")
     assert health.status_code == 503
@@ -124,13 +124,13 @@ def test_protected_experiment_submission_and_export(monkeypatch, tmp_path):
     assert "workspace-secret" not in str(result)
 
 
-@pytest.mark.parametrize("path", ["/favicon.ico", "/static/favicon.svg"])
-def test_favicon_is_served_and_protected(monkeypatch, path):
+def test_workspace_favicon_is_protected_but_site_icon_is_public(monkeypatch):
     client = TestClient(api.app)
-    assert client.get(path).status_code == 200
     monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
-    assert client.get(path).status_code == 401
-    response = client.get(path, headers=basic())
+    assert client.get("/static/favicon.svg").status_code == 401
+    assert client.get("/static/favicon.svg", headers=basic()).status_code == 200
+    # The public landing page shows the same non-sensitive brand icon.
+    response = client.get("/favicon.ico")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/svg+xml")
 
@@ -143,10 +143,10 @@ def test_invalid_account_file_fails_closed(monkeypatch, tmp_path, contents):
     # Even valid legacy credentials must not bypass a broken account file.
     monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
     client = TestClient(api.app)
-    assert client.get("/", headers=basic()).status_code == 503
+    assert client.get("/app/", headers=basic()).status_code == 503
     assert client.get("/healthz").status_code == 503
     path.unlink()
-    assert client.get("/", headers=basic()).status_code == 503
+    assert client.get("/app/", headers=basic()).status_code == 503
 
 
 def test_named_accounts_require_their_own_credentials(monkeypatch, tmp_path):
@@ -159,7 +159,7 @@ def test_named_accounts_require_their_own_credentials(monkeypatch, tmp_path):
     monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
     client = TestClient(api.app)
     for username, password in [("econbench", "workspace-secret"), ("guest", "funded-secret"), ("unknown", ""), ("", "")]:
-        assert client.get("/", headers=basic(username, password)).status_code == 401
+        assert client.get("/app/", headers=basic(username, password)).status_code == 401
     for username, password in [("researcher", "funded-secret"), ("guest", "guest-secret")]:
         response = client.get("/api/status", headers=basic(username, password))
         assert response.status_code == 200

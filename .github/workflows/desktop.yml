@@ -1,0 +1,133 @@
+# Build the Windows, macOS and Linux programs, verify each extracted archive
+# end to end (including its native window), and publish tagged releases.
+name: desktop
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu sets the minimum glibc for users.
+          - { name: Linux x86_64, os: ubuntu-22.04 }
+          - { name: Windows x86_64, os: windows-latest }
+          - { name: macOS arm64, os: macos-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install Qt WebEngine runtime libraries and a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth \
+            libegl1 libgl1 libgbm1 libnss3 libasound2 libdbus-1-3 libfontconfig1 \
+            libxkbcommon-x11-0 libxkbfile1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xfixes0
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: '0.13.7'
+          enable-cache: false
+
+      # Released programs contain exactly the hash-verified versions in uv.lock.
+      - name: Install locked dependencies
+        env:
+          UV_PYTHON_DOWNLOADS: never
+        run: uv sync --locked --python 3.12 --extra dev --extra desktop --extra build
+
+      - name: Unit and integration tests
+        run: uv run --no-sync python -m pytest -q
+
+      - name: Build, archive and verify (virtual display)
+        if: runner.os == 'Linux'
+        env:
+          # CI has no GPU; real desktops keep hardware acceleration.
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" uv run --no-sync python packaging/desktop/build.py --gui-test
+
+      - name: Build, archive and verify
+        if: runner.os != 'Linux'
+        shell: bash
+        run: uv run --no-sync python packaging/desktop/build.py --gui-test
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            dist/release/*.zip
+            dist/release/*.tar.gz
+            dist/release/*.sha256
+            dist/release/self-test-*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Protect this environment with required reviewers in the repository
+    # settings so no single account can publish a build.
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Tagged commit must be on main
+        run: git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist/release
+      - name: Tag must match the package version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' econbench/__init__.py)
+          test "v${version}" = "${GITHUB_REF_NAME}"
+      - name: Verify checksums and every platform's self-test
+        working-directory: dist/release
+        run: |
+          sha256sum -c ./*.sha256
+          cat ./*.sha256 > SHA256SUMS
+          for platform in linux windows macos; do
+            python3 -c "import json,sys; sys.exit(0 if json.load(open('self-test-${platform}.json'))['passed'] else 1)"
+          done
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/release/*.zip
+            dist/release/*.tar.gz
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --title "EconBench ${GITHUB_REF_NAME}" --generate-notes \
+            dist/release/*.zip dist/release/*.tar.gz dist/release/SHA256SUMS

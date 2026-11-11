@@ -22,7 +22,38 @@ def main():
     )
     benchmark.add_argument("config", type=Path)
     benchmark.add_argument("--output", type=Path, default=Path("benchmark-results"))
+    publish = sub.add_parser(
+        "publish-downloads",
+        help="Offer desktop release archives on the website's landing page",
+    )
+    publish.add_argument("archives", type=Path, nargs="+")
+    publish.add_argument(
+        "--dest", type=Path, default=None, help="Defaults to ECONBENCH_DOWNLOADS_DIR"
+    )
+    publish.add_argument(
+        "--prune", action="store_true", help="Remove previously published archives"
+    )
+    publish.add_argument(
+        "--checksums",
+        type=Path,
+        required=True,
+        help="The release's SHA256SUMS; every archive must match before publishing",
+    )
     args = parser.parse_args()
+    if args.command == "publish-downloads":
+        from .downloads import downloads_dir, publish as publish_archives, read_checksums
+
+        # Published archives must be readable by the web server.
+        os.umask(0o022)
+        manifest = publish_archives(
+            args.archives,
+            args.dest or downloads_dir(),
+            prune=args.prune,
+            checksums=read_checksums(args.checksums),
+        )
+        for item in manifest.files:
+            print(f"{item.sha256}  {item.filename}")
+        return
     if args.command == "benchmark":
         from .benchmark import run_benchmark
         from .schema import ExperimentConfig, AgentConfig

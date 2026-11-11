@@ -11,6 +11,7 @@ import secrets
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from .login_security import LoginLimiter, PasswordVerifier, parse_hash, password_hash
+from .site import is_public_request
 
 login_limiter = LoginLimiter()
 password_verifier = PasswordVerifier()
@@ -68,7 +69,7 @@ class WorkspaceAuthMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("path") == "/healthz":
+        if scope["type"] != "http" or is_public_request(scope):
             await self.app(scope, receive, send)
             return
         try:

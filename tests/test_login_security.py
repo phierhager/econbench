@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -102,7 +103,8 @@ def test_account_migration_preserves_passwords_and_private_permissions(monkeypat
     assert "password" not in users["fixture-user"]
     assert users["fixture-user"]["server_providers"] == ["anthropic"]
     assert PasswordVerifier().verify("fixture secret", users["fixture-user"]["password_hash"])
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":  # Windows has no POSIX permission bits.
+        assert path.stat().st_mode & 0o777 == 0o600
     assert not list(tmp_path.glob(".users-*"))
 
 
@@ -128,7 +130,7 @@ def test_interactive_password_reset_keeps_existing_account_permissions(monkeypat
 def test_security_headers_are_set_on_login_challenges(monkeypatch):
     monkeypatch.delenv("ECONBENCH_USERS_FILE", raising=False)
     monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
-    response = TestClient(api.app, base_url="https://testserver").get("/")
+    response = TestClient(api.app, base_url="https://testserver").get("/app/")
     assert response.status_code == 401
     assert response.headers["strict-transport-security"] == "max-age=31536000"
     assert response.headers["x-frame-options"] == "DENY"

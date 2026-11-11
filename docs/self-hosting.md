@@ -144,7 +144,7 @@ ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 YOUR_USER@CHAIR_HOST
 ```
 
 Use your normal SSH alias instead of `YOUR_USER@CHAIR_HOST` if appropriate.
-Open **http://127.0.0.1:8000** on your laptop and enter the workspace login.
+Open **http://127.0.0.1:8000/app/** on your laptop and enter the workspace login. The address without `/app/` shows the public landing page with desktop downloads.
 The connection to the server travels through SSH. If port 8000 is occupied on
 your laptop, change the first `8000` to `8001` and browse to port 8001.
 

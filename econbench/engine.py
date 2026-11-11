@@ -10,6 +10,7 @@ import math
 import platform
 from pathlib import Path
 import subprocess
+import sys
 from typing import Callable
 import numpy as np
 
@@ -43,7 +44,21 @@ def _perspective(record: dict, index: int, observe_rivals: bool) -> dict:
     }
 
 
+# Source files whose exact contents define scientific results. Desktop builds
+# ship them alongside the compiled code so the fingerprint stays identical.
+SCIENTIFIC_MODULES = (
+    "__init__.py",
+    "schema.py",
+    "markets.py",
+    "agents.py",
+    "metrics.py",
+    "engine.py",
+)
+
+
 def _commit() -> str | None:
+    if getattr(sys, "frozen", False):
+        return None  # Packaged programs have no repository to inspect.
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "HEAD"],
@@ -63,14 +78,7 @@ def implementation_digest() -> str:
     """
     digest = hashlib.sha256()
     package = Path(__file__).resolve().parent
-    for name in (
-        "__init__.py",
-        "schema.py",
-        "markets.py",
-        "agents.py",
-        "metrics.py",
-        "engine.py",
-    ):
+    for name in SCIENTIFIC_MODULES:
         content = (package / name).read_bytes()
         digest.update(name.encode("utf-8") + b"\0")
         digest.update(len(content).to_bytes(8, "big"))

@@ -1,0 +1,179 @@
+# Desktop programs and downloads
+
+EconBench ships as native programs for Windows, macOS and Linux. Each program
+contains Python, the experiment engine and the same web interface as the hosted
+site, shown in the operating system's own web view (Edge WebView2 on Windows,
+WKWebView on macOS, Qt WebEngine on Linux). The interface is therefore the same
+on all three platforms.
+
+The hosted site serves a public landing page at `/` that offers these
+downloads. The web workspace has moved to `/app/` and still requires a login.
+
+| Path | Access | Purpose |
+| --- | --- | --- |
+| `/` | public | Landing page with downloads |
+| `/site/*`, `/favicon.ico`, `/robots.txt` | public | Landing page assets |
+| `/downloads/manifest.json`, `/downloads/<archive>` | public | Published builds and checksums |
+| `/healthz` | public | Health check |
+| `/app/`, `/api/*`, `/static/*` | login | Web workspace |
+
+Only `GET` and `HEAD` requests to these exact public paths skip the login
+(`econbench/site.py`). Everything else stays behind it.
+
+## Code layout
+
+| Module | Responsibility |
+| --- | --- |
+| `econbench/distribution.py` | Supported platforms and release archive names, shared by build, publish and server |
+| `econbench/downloads.py` | Validated download manifest, publishing and checksums |
+| `econbench/site.py` | Public routes and the public-path allow-list |
+| `econbench/http_security.py` | Security headers, cross-origin write blocking, body limits |
+| `econbench/desktop/main.py` | Program entry point and command-line options |
+| `econbench/desktop/server.py` | Loopback server on a random port, in a background thread |
+| `econbench/desktop/guard.py` | Restricts the local server to the program's own window |
+| `econbench/desktop/window.py` | Native window, with the default browser as a fallback |
+| `econbench/desktop/selftest.py` | End-to-end checks run inside the shipped program |
+| `econbench/desktop/instance.py` | One running program per data folder |
+| `econbench/desktop/paths.py` | Per-user data folders |
+| `packaging/desktop/` | PyInstaller spec, icon generation and the build script |
+
+## Running from source
+
+```sh
+pip install -e '.[desktop]'
+econbench-desktop              # native window
+econbench-desktop --browser    # default browser instead
+econbench-desktop --self-test  # headless end-to-end checks, exit code 0 or 1
+```
+
+Experiments are stored per user:
+
+- Windows: `%LOCALAPPDATA%\EconBench`
+- macOS: `~/Library/Application Support/EconBench`
+- Linux: `$XDG_DATA_HOME/econbench` (default `~/.local/share/econbench`)
+
+Logs are in the `logs` subfolder. `--data-dir` selects another folder. A second
+program using the same folder exits with code 3 instead of disturbing the
+running one.
+
+## Building
+
+PyInstaller cannot cross-compile, so each program is built on its own operating
+system:
+
+```sh
+pip install -e '.[dev,desktop,build]'
+python packaging/desktop/build.py            # build, archive, then verify the archive
+python packaging/desktop/build.py --gui-test # also check that the native window renders
+```
+
+The build writes `dist/release/EconBench-<version>-<platform>-<arch>.<zip|tar.gz>`
+and a `.sha256` file next to it. Verification extracts the archive into an empty
+folder and runs `--self-test` from there, so it tests exactly the files users
+download. The checks are:
+
+1. the server starts and reports healthy;
+2. a foreign `Host` header is refused (DNS-rebinding protection);
+3. the workspace, API and assets are refused without a session;
+4. an invalid launch token is refused;
+5. the launch token works once and sets an HttpOnly, SameSite=Strict cookie;
+6. the interface and its assets load with security headers;
+7. the API reports the program's version;
+8. cross-origin writes are refused;
+9. a baseline experiment runs, persists, and exports as JSON (with its
+   scientific fingerprint), CSV and a Markdown report;
+10. with `--gui-test`, the native window renders the workspace.
+
+Self-tests use a temporary data folder and never touch real experiments.
+
+Linux builds need Qt WebEngine's runtime libraries at build time. On Ubuntu,
+see the `apt-get install` list in `.github/workflows/desktop.yml`. Users'
+desktops already have them.
+
+## Continuous integration and releases
+
+- `checks.yml` runs the test suite on Linux (Python 3.11 to 3.13), Windows and
+  macOS. It also runs the browser UI and landing page tests, and the
+  hash-locked runtime tests.
+- `desktop.yml` builds all three programs on each push to `main`, on pull
+  requests and on tags. It installs exactly the hash-verified dependency
+  versions in `uv.lock`, runs the tests, and verifies every extracted archive,
+  including the native window (under a virtual display on Linux). Archives and
+  self-test reports are kept for 14 days as workflow artifacts.
+- Pushing a tag `vX.Y.Z` that matches `econbench/__init__.py` publishes a GitHub
+  Release. The tagged commit must already be on `main`, and every platform's
+  checksum and self-test must pass. The release then attaches the archives and
+  `SHA256SUMS`, plus a signed build-provenance attestation. Users can check that
+  attestation with `gh attestation verify <archive> --repo phierhager/econbench`.
+- The release job runs in the `release` environment. In the repository
+  settings, add required reviewers to that environment, and a tag ruleset that
+  restricts who may create `v*` tags. Then no single account can publish a
+  build.
+
+All third-party Actions are pinned to full commit SHAs. Update them deliberately.
+
+## Offering downloads on the website
+
+Copy a release's archives and `SHA256SUMS` to the server, then publish:
+
+```sh
+econbench publish-downloads EconBench-*.zip EconBench-*.tar.gz \
+  --checksums SHA256SUMS --prune
+```
+
+`--checksums` is required. Publishing refuses any archive that is missing from
+`SHA256SUMS` or does not match it. Download the release files with your own
+tools; never take them from the web server being updated. Archives go to `ECONBENCH_DOWNLOADS_DIR` (default
+`<ECONBENCH_DATA_DIR>/downloads`, or `--dest`). They are copied before the
+manifest is replaced atomically, so visitors never see a partial release.
+`--prune` removes older versions.
+
+The server only offers files that are listed in the manifest, have a valid
+release name, are regular files (not links), and still have their published
+size. If a file is changed or replaced, the whole manifest is withdrawn. If
+nothing is published, the landing page links to
+`ECONBENCH_RELEASES_URL` (default: this repository's latest GitHub release).
+
+## Security model of the desktop program
+
+Any program or web page on a computer can connect to a loopback port, so the
+port alone protects nothing. The desktop server:
+
+- listens only on `127.0.0.1`, on a random port;
+- answers only requests whose `Host` is exactly `127.0.0.1:<port>`, which stops
+  malicious websites using DNS rebinding;
+- opens a session only through a random single-use launch token passed to its
+  own window. The token is exchanged for an HttpOnly, SameSite=Strict cookie,
+  which every request must carry. Each launch issues a new session, which
+  invalidates earlier cookies. In browser mode, the token reaches the browser
+  through an owner-only file in the private data folder, never a command line;
+  the file is deleted after 30 seconds;
+- sends the window to the workspace instead of the public landing page;
+- refuses cross-origin writes and sends the same security headers as the
+  hosted site;
+- ignores hosted-server login settings in the user's environment and stores
+  data in a private (`0700`) per-user folder.
+
+The window opens external links in the system browser and never loads other
+sites itself. Personal provider keys stay in memory only, as on the server.
+
+Known limits:
+
+- **Unsigned builds.** Until code-signing certificates are configured, Windows
+  SmartScreen and macOS Gatekeeper warn on first launch. The checksum on the
+  landing page comes from the same server as the download, so it only proves
+  the download is intact. Users who need assurance about the source should
+  compare against `SHA256SUMS` on the GitHub release, or verify its attestation. Signing needs an Apple
+  Developer ID with notarization, and a Windows code-signing certificate.
+  `ECONBENCH_CODESIGN_IDENTITY` is passed to PyInstaller on macOS, but
+  notarization is not automated.
+- **Linux sandbox.** On distributions that restrict unprivileged user
+  namespaces (Ubuntu 24.04 and later), Qt WebEngine's renderer sandbox cannot
+  start, so the program disables it there only. The renderer loads only the
+  program's own local origin.
+- **Browser fallback.** With `--browser`, or when no native web view is
+  available, the session cookie lives in the user's normal browser. Browsers
+  share loopback cookies across ports, so another local service on `127.0.0.1`
+  could receive it. Prefer the native window on shared computers.
+- **Architectures.** CI builds Linux x86_64, Windows x86_64 and macOS arm64.
+  Intel Macs and Linux/Windows on ARM need their own build runners.
