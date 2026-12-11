@@ -2,7 +2,7 @@
 
 An experiment arena for evaluating **deployed LLM pricing systems** against one another and against learning algorithms. Start with the web UI: define a market, configure each firm's deployment, run independent seeds, inspect price and welfare paths, and export the evidence.
 
-Built on the deployment-interface questions in [*How language model agents reshape price competition*](https://arxiv.org/abs/2610.21711). This is an independently written replacement for [`companion research implementation`](https://arxiv.org/abs/2610.21711), not a claim to reproduce its published estimates. The original research code, logs and paper remain in that repository. See [research foundation](docs/research-foundation.md) for provenance and precise differences.
+Built on the deployment-interface questions in [*How language model agents reshape price competition*](https://arxiv.org/abs/2610.21711). EconBench provides an independent implementation for new experiments. See the [research foundation](docs/research-foundation.md) for its scope and differences from the published study.
 
 ## Desktop programs
 

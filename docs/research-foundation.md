@@ -6,11 +6,8 @@ price competition_**, [arXiv:2610.21711v1](https://arxiv.org/html/2610.21711v1),
 15 October 2026. The relevant primary references are Methods §§4.1–4.9 and
 Supplementary Notes 1, 7, 8, 9 and 10.
 
-The legacy code was inspected at
-[`companion research implementation`](https://arxiv.org/abs/2610.21711),
-branch `master`, commit **`companion revision`**. The new
-repository is [`phierhager/econbench`](https://github.com/phierhager/econbench).
-The original repository and historical evidence remain separate and intact.
+The companion research implementation and its historical evidence remain
+separate from EconBench.
 
 Martin Bichler, Philip Hierhager, Kassian Köck and Fabian Pieroth examine which
 pricing algorithms firms would choose, how LLM pricing agents respond to
