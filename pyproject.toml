@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "econbench"
-version = "0.1.0"
+version = "0.1.1"
 description = "An auditable sandbox for LLM pricing deployments and economic benchmarks"
 readme = "README.md"
 requires-python = ">=3.11"
