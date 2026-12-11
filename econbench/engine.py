@@ -274,7 +274,6 @@ def run_experiment(
             "uncertainty": "Two-sided 95% Student t intervals across independent seed trajectories; pointwise for timeseries.",
             "regret": "Signed, path-conditioned external regret against fixed grid prices; may be negative.",
             "research_source": "https://arxiv.org/abs/2610.21711",
-            "legacy_source_commit": "companion revision",
             "reproduction_scope": "New implementation inspired by the paper; runs are not a reproduction of published estimates.",
         },
     }
