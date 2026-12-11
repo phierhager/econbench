@@ -39,11 +39,11 @@ jobs:
             platform: macos-x86_64
             runner: [self-hosted, macOS, X64]
     steps:
-      - name: Install Qt WebEngine runtime libraries and a virtual display
+      - name: Install Linux packaging and Qt dependencies
         if: runner.os == 'Linux'
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git lsb-release xvfb xauth \
+          apt-get install -y --no-install-recommends binutils ca-certificates git lsb-release xvfb xauth \
             libegl1 libgl1 libgbm1 libnss3 libasound2 libdbus-1-3 libfontconfig1 \
             libxkbcommon-x11-0 libxkbfile1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
@@ -80,7 +80,8 @@ jobs:
       - name: Build, archive and verify (virtual display)
         if: runner.os == 'Linux'
         env:
-          # CI has no GPU; real desktops keep hardware acceleration.
+          # The GUI test runs as root under Docker with no GPU.
+          QTWEBENGINE_DISABLE_SANDBOX: '1'
           QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
         run: xvfb-run -a -s "-screen 0 1600x1000x24" uv run --no-sync python packaging/desktop/build.py --gui-test
 
@@ -109,6 +110,12 @@ jobs:
             dist/release/self-test-*.json
           if-no-files-found: error
           retention-days: 1
+
+      - name: Restore runner ownership of the Linux workspace
+        if: always() && runner.os == 'Linux'
+        run: |
+          owner=$(stat -c '%u:%g' -- "$GITHUB_WORKSPACE/..")
+          chown -hR -- "$owner" "$GITHUB_WORKSPACE"
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
