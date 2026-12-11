@@ -1,5 +1,8 @@
 name: checks
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -7,7 +10,8 @@ permissions:
 jobs:
   test:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -15,9 +19,13 @@ jobs:
         os: [ubuntu-latest]
         python-version: ['3.11', '3.12', '3.13']
         include:
-          - os: windows-latest
+          - os: Linux x86_64
+            runner: [self-hosted, Linux, X64]
+          - os: Windows x86_64
+            runner: [self-hosted, Windows, X64]
             python-version: '3.12'
-          - os: macos-latest
+          - os: macOS arm64
+            runner: [self-hosted, macOS, ARM64]
             python-version: '3.12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,7 +39,8 @@ jobs:
       - run: python -m econbench.cli run examples/baseline.json --output result.json
 
   browser-ui:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +62,8 @@ jobs:
       - run: npm run test:landing
 
   locked-runtime:
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

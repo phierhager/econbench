@@ -92,19 +92,18 @@ desktops already have them.
 
 ## Continuous integration and releases
 
-- `checks.yml` runs the test suite on Linux (Python 3.11 to 3.13), Windows and
-  macOS. It also runs the browser UI and landing page tests, and the
+- `checks.yml` runs the test suite on self-hosted Linux, Windows and macOS
+  runners for pushes to `main`. It also runs the browser UI, landing page, and
   hash-locked runtime tests.
-- `desktop.yml` builds all three programs on each push to `main`, on pull
-  requests and on tags. It installs exactly the hash-verified dependency
-  versions in `uv.lock`, runs the tests, and verifies every extracted archive,
-  including the native window (under a virtual display on Linux). Archives and
-  self-test reports are kept for 14 days as workflow artifacts.
+- `desktop.yml` builds four targets on pushes to `main` and version tags using
+  matching self-hosted runners: Linux x86-64, Windows x86-64, macOS Apple
+  silicon, and macOS Intel. The Linux runner needs Docker to build inside
+  Ubuntu 22.04. Each job tests the Python code, the website, and the extracted
+  archive, including the native window. Only tag runs upload release artifacts.
 - Pushing a tag `vX.Y.Z` that matches `econbench/__init__.py` publishes a GitHub
-  Release. The tagged commit must already be on `main`, and every platform's
-  checksum and self-test must pass. The release then attaches the archives and
-  `SHA256SUMS`, plus a signed build-provenance attestation. Users can check that
-  attestation with `gh attestation verify <archive> --repo phierhager/econbench`.
+  Release after all four targets pass. The tagged commit must already be on
+  `main`. The release attaches the four archives and `SHA256SUMS`. The Linux
+  release runner needs the GitHub CLI on its PATH.
 - The release job runs in the `release` environment. In the repository
   settings, add required reviewers to that environment, and a tag ruleset that
   restricts who may create `v*` tags. Then no single account can publish a
@@ -131,8 +130,10 @@ manifest is replaced atomically, so visitors never see a partial release.
 The server only offers files that are listed in the manifest, have a valid
 release name, are regular files (not links), and still have their published
 size. If a file is changed or replaced, the whole manifest is withdrawn. If
-nothing is published, the landing page links to
-`ECONBENCH_RELEASES_URL` (default: this repository's latest GitHub release).
+nothing is published, the landing page displays an honest empty state. Set
+`ECONBENCH_RELEASES_URL` only if you have a separate, publicly accessible
+release page to link. Visitors can download the server's published archives
+without a GitHub account or a website password.
 
 ## Security model of the desktop program
 
@@ -163,7 +164,7 @@ Known limits:
   SmartScreen and macOS Gatekeeper warn on first launch. The checksum on the
   landing page comes from the same server as the download, so it only proves
   the download is intact. Users who need assurance about the source should
-  compare against `SHA256SUMS` on the GitHub release, or verify its attestation. Signing needs an Apple
+  compare against the SHA-256 checksum shown on the download page. Signing needs an Apple
   Developer ID with notarization, and a Windows code-signing certificate.
   `ECONBENCH_CODESIGN_IDENTITY` is passed to PyInstaller on macOS, but
   notarization is not automated.

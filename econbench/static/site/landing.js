@@ -27,6 +27,11 @@ const el = (tag, className, text) => {
 const safeUrl = (url) =>
   /^\/downloads\/[A-Za-z0-9._-]+$/.test(url) || /^https:\/\//.test(url) ? url : "#downloads";
 
+function architecture(platform, arch) {
+  if (platform === "macos") return arch === "arm64" ? "Apple silicon" : "Intel";
+  return arch === "arm64" ? "ARM64" : "x86-64";
+}
+
 function card(platform, builds, releasesUrl, recommended) {
   const item = el("li", "platform" + (recommended ? " recommended" : ""));
   const head = el("div", "platform-head");
@@ -35,16 +40,18 @@ function card(platform, builds, releasesUrl, recommended) {
   item.append(head);
   if (!builds.length) {
     item.append(el("p", "muted", "No build published yet."));
-    const link = el("a", "button secondary", "View releases");
-    link.href = safeUrl(releasesUrl);
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    item.append(link);
+    if (releasesUrl) {
+      const link = el("a", "button secondary", "View releases");
+      link.href = safeUrl(releasesUrl);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      item.append(link);
+    }
     return item;
   }
   item.append(el("p", "muted", builds[0].instructions));
   for (const build of builds) {
-    const link = el("a", "button", `Download ${build.arch} · ${formatSize(build.size)}`);
+    const link = el("a", "button", `Download ${architecture(platform, build.arch)} · ${formatSize(build.size)}`);
     link.href = safeUrl(build.url);
     link.setAttribute("download", "");
     item.append(link);
@@ -69,11 +76,13 @@ export function render(manifest, platform = detectPlatform()) {
     list.append(card(key, builds, manifest.releases_url, key === platform));
   }
   const verify = document.getElementById("verify-link");
-  if (verify) verify.href = safeUrl(manifest.releases_url);
+  verify.hidden = !manifest.releases_url;
+  if (manifest.releases_url) verify.href = safeUrl(manifest.releases_url);
   const primary = document.getElementById("primary-download");
   const note = document.getElementById("primary-note");
-  const mine = manifest.files.find((f) => f.platform === platform);
-  if (mine) {
+  const builds = manifest.files.filter((f) => f.platform === platform);
+  if (builds.length === 1 && platform !== "macos") {
+    const [mine] = builds;
     primary.href = safeUrl(mine.url);
     primary.setAttribute("download", "");
     primary.textContent = `Download for ${LABELS[platform]}`;

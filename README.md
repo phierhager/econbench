@@ -14,6 +14,9 @@ end to end on each operating system in CI. See
 [desktop programs and downloads](docs/desktop.md) for building, testing,
 releasing, publishing on your site, and the desktop security model.
 
+For follow-up research on algorithm adoption, responses to price cuts, and
+play near a known final round, see [*Would Firms Adopt LLM Pricing Agents? Algorithm-Choice Equilibria, Punishment Tests and Finite-Horizon Play*](https://arxiv.org/abs/2612.15329v1).
+
 ## Start the arena
 
 Python 3.11 or newer:

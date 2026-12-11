@@ -130,7 +130,8 @@ def main(argv=None) -> None:
     bundle = build(args.work)
     target = archive(bundle, args.out)
     if not args.skip_verify:
-        verify(target, args.gui_test, args.out / f"self-test-{current_platform()}.json")
+        report = args.out / f"self-test-{current_platform()}-{current_arch()}.json"
+        verify(target, args.gui_test, report)
 
 
 if __name__ == "__main__":

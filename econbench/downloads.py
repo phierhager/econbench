@@ -23,7 +23,6 @@ from .distribution import PLATFORMS, parse_artifact_name
 
 MANIFEST = "manifest.json"
 MAX_MANIFEST_BYTES = 64 * 1024
-DEFAULT_RELEASES_URL = "https://github.com/phierhager/econbench/releases/latest"
 
 
 class DownloadFile(BaseModel):
@@ -65,9 +64,9 @@ def downloads_dir() -> Path:
     return Path(os.getenv("ECONBENCH_DATA_DIR", ".econbench")) / "downloads"
 
 
-def releases_url() -> str:
-    url = os.getenv("ECONBENCH_RELEASES_URL", DEFAULT_RELEASES_URL)
-    return url if url.startswith("https://") else DEFAULT_RELEASES_URL
+def releases_url() -> str | None:
+    url = os.getenv("ECONBENCH_RELEASES_URL", "")
+    return url if url.startswith("https://") else None
 
 
 def sha256_file(path: Path) -> str:

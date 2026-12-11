@@ -14,7 +14,7 @@ from econbench.site import is_public_path
 
 @pytest.fixture(autouse=True)
 def protected(monkeypatch, tmp_path):
-    for name in ("ECONBENCH_USERS_FILE", "ECONBENCH_REQUIRE_AUTH", "ECONBENCH_USERNAME"):
+    for name in ("ECONBENCH_USERS_FILE", "ECONBENCH_REQUIRE_AUTH", "ECONBENCH_USERNAME", "ECONBENCH_RELEASES_URL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ECONBENCH_PASSWORD", "workspace-secret")
     monkeypatch.setenv("ECONBENCH_DOWNLOADS_DIR", str(tmp_path / "downloads"))
@@ -104,10 +104,10 @@ def test_landing_and_workspace_have_appropriate_policies(client):
     assert redirect.headers["location"] == "/app/"
 
 
-def test_no_published_builds_points_to_releases(client):
+def test_no_published_builds_has_no_private_release_link(client):
     data = client.get("/downloads/manifest.json").json()
     assert data["available"] is False and data["files"] == []
-    assert data["releases_url"].startswith("https://")
+    assert data["releases_url"] is None
 
 
 def test_published_builds_are_listed_and_downloadable(client, tmp_path):

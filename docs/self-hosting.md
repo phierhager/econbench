@@ -170,6 +170,27 @@ This can use infrastructure the chair already operates; whether a new hostname
 is available is an institutional configuration question. There is no need to
 purchase an external web-hosting subscription for this architecture.
 
+### Public downloads behind Apache
+
+If the university virtual host has a site-wide Basic Auth rule, add the
+following block after that rule in the EconBench HTTPS virtual host. This
+allows unauthenticated reads on the landing page, its assets, and the release
+downloads. The workspace and API keep their existing authentication.
+
+```apache
+<LocationMatch "^/(?:site/landing\.(?:css|js)|downloads/(?:manifest\.json|EconBench-[A-Za-z0-9._+-]+\.(?:zip|tar\.gz))|favicon\.ico|robots\.txt|healthz)?$">
+    AuthType None
+    AuthMerging Off
+    Require method GET HEAD
+</LocationMatch>
+```
+
+Deploy the version with the public landing page and verify that the Apache
+configuration passes `apachectl configtest` before reloading it. From a browser
+without a session, `/` and `/downloads/manifest.json` should return HTTP 200,
+while `/app/` and `/api/status` should still require authentication. Publish the
+tested archives using the [download publishing instructions](desktop.md#offering-downloads-on-the-website).
+
 ## Give visitors a temporary free demo URL
 
 If chair policy permits a tunnel, install the official

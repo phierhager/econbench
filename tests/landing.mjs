@@ -39,26 +39,27 @@ assert.equal(detectPlatform("Mozilla/5.0 (X11; Linux x86_64)"), "linux");
 assert.equal(detectPlatform("Mozilla/5.0 (Linux; Android 14)"), null);
 assert.equal(formatSize(150 * 1024 * 1024), "150 MB");
 
-// The visitor's platform is offered first and in the primary button.
+// The visitor’s platform is offered first, with both Mac builds labeled.
 let doc = page("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)");
-render(manifest, "macos");
+const macArm = { ...manifest.files[1], arch: "arm64", url: manifest.files[1].url.replace("x86_64", "arm64") };
+render({ ...manifest, files: [...manifest.files, macArm] }, "macos");
 const cards = [...doc.querySelectorAll("#platforms > li")];
 assert.equal(cards.length, 3);
 assert.match(cards[0].textContent, /macOS/);
 assert.ok(cards[0].classList.contains("recommended"));
-assert.equal(doc.getElementById("primary-download").getAttribute("href"), manifest.files[1].url);
-assert.match(doc.getElementById("primary-download").textContent, /macOS/);
+assert.equal(doc.getElementById("primary-download").getAttribute("href"), "#downloads");
+assert.match(cards[0].textContent, /Download Intel/);
+assert.match(cards[0].textContent, /Download Apple silicon/);
 assert.match(doc.body.textContent, new RegExp(digest));
 assert.match(doc.getElementById("release-line").textContent, /Version 1\.2\.3/);
 assert.equal(doc.getElementById("verify-link").getAttribute("href"), manifest.releases_url);
 
-// Without builds every platform links to the release page.
+// A private release page is omitted when no public release URL is configured.
 doc = page("Mozilla/5.0 (X11; Linux x86_64)");
-render({ ...manifest, available: false, version: null, files: [] }, "linux");
+render({ ...manifest, available: false, version: null, files: [], releases_url: null }, "linux");
 assert.match(doc.getElementById("release-line").textContent, /not been published/);
-for (const link of doc.querySelectorAll("#platforms a")) {
-  assert.equal(link.getAttribute("href"), manifest.releases_url);
-}
+assert.equal(doc.querySelectorAll("#platforms a").length, 0);
+assert.ok(doc.getElementById("verify-link").hidden);
 assert.equal(doc.getElementById("primary-download").getAttribute("href"), "#downloads");
 
 // Hostile manifest content is shown as text and never becomes a link target.
