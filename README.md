@@ -6,6 +6,13 @@ Built on the deployment-interface questions in [*How language model agents resha
 
 ## Start the arena
 
+Download the archive for your system from [GitHub Releases](https://github.com/phierhager/econbench/releases).
+The portable packages target Linux x86-64, macOS Apple silicon and Intel, and
+Windows x86-64. Extract the archive and follow its `START.md`. The app uses
+your browser for the interface and includes the Python runtime.
+
+### Run from source
+
 Python 3.11 or newer:
 
 ```sh
@@ -93,3 +100,10 @@ Run one server process. Two jobs execute concurrently; up to eight can be active
 The default service binds to loopback for a trusted operator. The hosting Blueprint enables a shared workspace password; optional `ECONBENCH_USERNAME`, `ECONBENCH_PASSWORD` and `ECONBENCH_REQUIRE_AUTH=true` configure the same gate on another host. For individual institutional accounts, place the service behind institutional SSO with process/container isolation and protected persistent storage. This repository does not provision multi-user identity, a production queue, arbitrary uploaded agent execution, external field data, or production pricing integrations. Audit exports contain your prompts and model outputs; treat them as research data.
 
 The committed lockfiles support dependency reproduction. Optional UI workflow tests use Node 22.22.2 or newer: `npm ci`, then `ECONBENCH_PYTHON=.venv/bin/python npm run test:ui`. They exercise DOM events against real baseline output with mocked HTTP responses. There is no Node dependency in the running app. Tests mock provider APIs; live provider and rendered browser verification are separate from mathematical, service and DOM tests.
+
+The [packages workflow](.github/workflows/packages.yml) runs the Python and UI
+suites on each target, builds an archive using the locked runtime, and tests
+the unpacked executable by running a CLI baseline, serving the UI assets, and
+submitting and exporting a study over HTTP. Version tags matching
+`pyproject.toml` publish the tested archives and SHA-256 checksums after all
+targets pass. The macOS and Windows downloads have no publisher signing.
