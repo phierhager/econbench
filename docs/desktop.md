@@ -171,9 +171,16 @@ Known limits:
   namespaces (Ubuntu 24.04 and later), Qt WebEngine's renderer sandbox cannot
   start, so the program disables it there only. The renderer loads only the
   program's own local origin.
+- **Linux graphics.** The desktop window defaults to software rendering so it
+  can start on X11 displays without GLX. The packaged Linux GUI test runs with
+  GLX disabled.
 - **Browser fallback.** With `--browser`, or when no native web view is
   available, the session cookie lives in the user's normal browser. Browsers
   share loopback cookies across ports, so another local service on `127.0.0.1`
-  could receive it. Prefer the native window on shared computers.
+  could receive it. Prefer the native window on shared computers. On Linux, the
+  temporary browser launch file is kept in an owner-only folder under the home
+  directory so confined browsers can read it. Experiment data stays in the
+  configured data folder. The portable Linux build opens the default browser
+  through `xdg-open` using the host library search path.
 - **Architectures.** CI builds Linux x86-64, Windows x86-64, macOS Apple silicon
   and macOS Intel.

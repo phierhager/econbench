@@ -81,13 +81,12 @@ jobs:
       - name: Unit and integration tests
         run: uv run --no-sync python -m pytest -q
 
-      - name: Build, archive and verify (virtual display)
+      - name: Build, archive and verify (X11 without GLX)
         if: runner.os == 'Linux'
         env:
-          # The GUI test runs as root under Docker with no GPU.
+          # The GUI test runs as root under Docker.
           QTWEBENGINE_DISABLE_SANDBOX: '1'
-          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" uv run --no-sync python packaging/desktop/build.py --gui-test
+        run: xvfb-run -a -s "-screen 0 1600x1000x24 -extension GLX" uv run --no-sync python packaging/desktop/build.py --gui-test
 
       - name: Build, archive and verify
         if: runner.os != 'Linux'

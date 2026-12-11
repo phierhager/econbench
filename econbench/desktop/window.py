@@ -6,12 +6,15 @@ WebEngine. All three render the same HTML, so the interface is identical.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import html
 import logging
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import threading
 from typing import Callable
 
@@ -53,10 +56,20 @@ def configure_linux_sandbox(env=os.environ, restriction_file: str = USERNS_RESTR
     return restricted
 
 
+def configure_linux_graphics(env=os.environ) -> None:
+    """Use software rendering on Linux displays without a working GLX context."""
+    # Qt and Chromium each need software rendering. X11 can abort while probing
+    # GLX before either renderer has a chance to fall back.
+    env.setdefault("QT_XCB_GL_INTEGRATION", "none")
+    env.setdefault("QT_QUICK_BACKEND", "software")
+    env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+
+
 def run_native_window(url: str, on_started: Callable | None = None, debug: bool = False) -> None:
     """Block until the user closes the window. ``on_started`` gets the window."""
     if sys.platform.startswith("linux"):
         configure_linux_sandbox()
+        configure_linux_graphics()
     try:
         import webview
     except Exception as exc:  # A missing system web view is reported, not fatal.
@@ -92,7 +105,7 @@ def write_launch_page(directory: Path, url: str) -> Path:
 
     Passing the URL itself to the browser would put the launch token on a
     command line, which other local users can read. The file is created
-    exclusively with owner-only permissions inside the private data folder.
+    exclusively with owner-only permissions inside a private directory.
     """
     path = directory / f"open-econbench-{secrets.token_hex(8)}.html"
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -105,21 +118,48 @@ def write_launch_page(directory: Path, url: str) -> Path:
     return path
 
 
-def run_in_browser(url: str, stop: threading.Event, private_dir: Path) -> None:
+def open_browser(uri: str) -> bool:
     import webbrowser
 
-    page = write_launch_page(private_dir, url)
+    if not (sys.platform.startswith("linux") and getattr(sys, "frozen", False)):
+        return webbrowser.open(uri)
+
+    # PyInstaller prefers bundled libraries for EconBench. System programs
+    # are built against the host libraries and need the original search path.
+    env = os.environ.copy()
+    original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original is None:
+        env.pop("LD_LIBRARY_PATH", None)
+    else:
+        env["LD_LIBRARY_PATH"] = original
     try:
-        if not webbrowser.open(page.as_uri()):
-            raise WindowUnavailable("No web browser could be opened.")
-        log.info("Opened EconBench in the default browser; stop the program to exit.")
-        # Give the browser time to read the page, then remove the token.
-        if not stop.wait(30):
-            page.unlink(missing_ok=True)
+        process = subprocess.Popen(["xdg-open", uri], env=env)
+    except OSError as exc:
+        raise WindowUnavailable(f"Could not start the default browser: {exc}") from exc
+    return process.poll() in (None, 0)
+
+
+def run_in_browser(url: str, stop: threading.Event, private_dir: Path) -> None:
+    try:
+        with ExitStack() as launch:
+            if sys.platform.startswith("linux"):
+                # Confined browsers can read visible files in the home directory
+                # but may be denied access to the default hidden data directory.
+                try:
+                    private_dir = Path(launch.enter_context(
+                        TemporaryDirectory(dir=Path.home(), prefix="EconBench-launch-"),
+                    ))
+                except OSError:
+                    log.warning("Could not create a browser launch directory in the user's home.")
+            page = write_launch_page(private_dir, url)
+            launch.callback(page.unlink, missing_ok=True)
+            if not open_browser(page.as_uri()):
+                raise WindowUnavailable("No web browser could be opened.")
+            log.info("Opened EconBench in the default browser; stop the program to exit.")
+            # Give the browser time to read the page, then remove the token.
+            stop.wait(30)
         # A timed wait keeps Ctrl+C responsive on every platform.
         while not stop.wait(0.5):
             pass
     except KeyboardInterrupt:
         pass
-    finally:
-        page.unlink(missing_ok=True)

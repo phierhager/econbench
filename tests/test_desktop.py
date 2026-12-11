@@ -5,11 +5,16 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from threading import Event
+from types import SimpleNamespace
+from urllib.request import url2pathname
+from urllib.parse import urlsplit
 
 from fastapi.testclient import TestClient
 import pytest
 
 from econbench import api
+from econbench.desktop import window
 from econbench.desktop.guard import BOOTSTRAP_PATH, COOKIE, DesktopGuard
 from econbench.desktop.instance import AlreadyRunning, SingleInstanceLock
 from econbench.desktop.paths import user_data_dir
@@ -168,6 +173,71 @@ def test_webengine_sandbox_disabled_only_when_kernel_blocks_it(tmp_path, value, 
     env = {}
     assert configure_linux_sandbox(env, str(restriction)) is disabled
     assert ("QTWEBENGINE_DISABLE_SANDBOX" in env) is disabled
+
+
+def test_linux_default_graphics_avoid_glx_and_allow_overrides():
+    env = {"QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --enable-logging"}
+    window.configure_linux_graphics(env)
+    assert env == {
+        "QT_XCB_GL_INTEGRATION": "none",
+        "QT_QUICK_BACKEND": "software",
+        "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu --enable-logging",
+    }
+    defaults = {}
+    window.configure_linux_graphics(defaults)
+    assert defaults["QTWEBENGINE_CHROMIUM_FLAGS"] == "--disable-gpu"
+
+
+@pytest.mark.parametrize("original", [None, "/system/lib"])
+def test_linux_packaged_browser_uses_system_library_path(monkeypatch, original):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/bundle/lib")
+    if original is None:
+        monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
+    else:
+        monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", original)
+
+    def spawn(args, *, env):
+        assert args == ["xdg-open", "file:///launch.html"]
+        assert env.get("LD_LIBRARY_PATH") == original
+        return SimpleNamespace(poll=lambda: None)
+
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    assert window.open_browser("file:///launch.html")
+    assert os.environ["LD_LIBRARY_PATH"] == "/bundle/lib"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux browser confinement")
+@pytest.mark.parametrize("opened", [True, False])
+def test_linux_browser_launch_file_is_visible_private_and_removed(tmp_path, monkeypatch, opened):
+    data_dir = tmp_path / ".econbench"
+    data_dir.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    stop = Event()
+    launch_dirs = []
+
+    def open_browser(uri):
+        page = Path(url2pathname(urlsplit(uri).path))
+        launch_dirs.append(page.parent)
+        assert page.parent.parent == tmp_path
+        assert page.parent.name.startswith("EconBench-launch-")
+        assert page.parent.stat().st_mode & 0o777 == 0o700
+        assert page.stat().st_mode & 0o777 == 0o600
+        assert "token=secret" in page.read_text(encoding="utf-8")
+        assert "secret" not in uri
+        stop.set()
+        return opened
+
+    monkeypatch.setattr(window, "open_browser", open_browser)
+    url = f"{BASE}{BOOTSTRAP_PATH}?token=secret"
+    if opened:
+        window.run_in_browser(url, stop, data_dir)
+    else:
+        with pytest.raises(window.WindowUnavailable):
+            window.run_in_browser(url, stop, data_dir)
+    assert len(launch_dirs) == 1 and not launch_dirs[0].exists()
+    assert not list(data_dir.iterdir())
 
 
 def test_each_launch_rotates_the_session(guard):
