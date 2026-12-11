@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        os: [Linux x86_64]
         python-version: ['3.11', '3.12', '3.13']
         include:
           - os: Linux x86_64
