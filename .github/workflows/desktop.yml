@@ -53,6 +53,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os != 'Linux'
         with:
           python-version: '3.12'
 
@@ -61,10 +62,16 @@ jobs:
           version: '0.13.7'
           enable-cache: false
 
+      # The runner's cached Python can require a newer glibc than Ubuntu 22.04.
+      - name: Install Python in the Linux container
+        if: runner.os == 'Linux'
+        run: uv python install 3.12
+
       # Released programs contain exactly the hash-verified versions in uv.lock.
       - name: Install locked dependencies
         env:
           UV_PYTHON_DOWNLOADS: never
+          UV_PYTHON_PREFERENCE: ${{ runner.os == 'Linux' && 'only-managed' || 'managed' }}
         run: uv sync --locked --python 3.12 --extra dev --extra desktop --extra build
 
       - name: Unit and integration tests
