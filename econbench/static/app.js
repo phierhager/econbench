@@ -673,11 +673,11 @@ function downloadsPage() {
     pending: "No packages have been published yet.",
     published: `Release ${esc(catalog?.release)}`,
     unavailable: "Could not check the current release.",
-    unconfigured: "Check GitHub Releases for package availability.",
+    unconfigured: "Downloads are unavailable on this server.",
   }[catalog?.status] || "Checking for published packages…";
   const missing = catalog?.status === "pending" || catalog?.status === "published"
     ? "Not published"
-    : "Check GitHub";
+    : "Unavailable";
   const rows = (catalog?.packages || []).map(({ platform, format, filename, url }) => `
     <tr>
       <th scope="row">${esc(platform)}</th>
@@ -693,8 +693,6 @@ function downloadsPage() {
         <thead><tr><th scope="col">Platform</th><th scope="col">Format</th><th scope="col">Package</th></tr></thead>
         <tbody>${rows}</tbody></table></div>` : ""}
       ${catalog?.checksums_url ? `<p><a href="${esc(catalog.checksums_url)}">SHA-256 checksums</a></p>` : ""}
-      <p><a href="https://github.com/phierhager/econbench/releases">View GitHub Releases</a>.
-        Sign in with a GitHub account that has access to the repository.</p>
     </section>`;
 }
 

@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .auth import WorkspaceAuthMiddleware, auth_configuration_valid
-from .downloads import package_downloads
+from .downloads import download_package, package_downloads
 from .schema import AgentConfig, ExperimentConfig
 from .storage import Store
 from .credentials import (
@@ -99,6 +99,11 @@ def health():
 @app.get("/api/downloads")
 def downloads():
     return package_downloads()
+
+
+@app.get("/api/downloads/{tag}/{filename}")
+def download(tag: str, filename: str):
+    return download_package(tag, filename)
 
 
 @app.exception_handler(RequestValidationError)

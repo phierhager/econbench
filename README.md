@@ -9,15 +9,15 @@ play near a known final round, see [*Would Firms Adopt LLM Pricing Agents? Algor
 
 ## Start the arena
 
-Find published archives in the app’s **Downloads** page or on [GitHub Releases](https://github.com/phierhager/econbench/releases).
+Find published archives in the app’s **Downloads** page.
 The portable packages target Linux x86-64, macOS Apple silicon and Intel, and
 Windows x86-64. Extract the archive and follow its `START.md`. The app uses
 your browser for the interface and includes the Python runtime.
 
-To display individual download links, set `ECONBENCH_RELEASES_TOKEN` in the
+To enable downloads, set `ECONBENCH_RELEASES_TOKEN` in the
 server environment to a fine-grained GitHub token limited to this repository
-with read-only Contents permission. Visitors download directly from GitHub
-using their own repository access.
+with read-only Contents permission. Visitors can download the published packages
+through EconBench without a GitHub account. The server keeps the token.
 
 ### Run from source
 

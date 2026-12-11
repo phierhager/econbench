@@ -43,11 +43,11 @@ def test_downloads_only_link_uploaded_release_assets(tmp_path, monkeypatch):
         "draft": False,
         "prerelease": False,
         "assets": [
-            {"name": "econbench-0.1.0-linux-x86_64.tar.gz", "state": "uploaded"},
-            {"name": "econbench-0.1.0-macos-arm64.tar.gz", "state": "uploaded"},
-            {"name": "econbench-0.1.0-macos-x86_64.tar.gz", "state": "uploaded"},
-            {"name": "econbench-0.1.0-windows-x86_64.zip", "state": "starter"},
-            {"name": "SHA256SUMS.txt", "state": "uploaded"},
+            {"id": 1, "name": "econbench-0.1.0-linux-x86_64.tar.gz", "state": "uploaded"},
+            {"id": 2, "name": "econbench-0.1.0-macos-arm64.tar.gz", "state": "uploaded"},
+            {"id": 3, "name": "econbench-0.1.0-macos-x86_64.tar.gz", "state": "uploaded"},
+            {"id": 4, "name": "econbench-0.1.0-windows-x86_64.zip", "state": "starter"},
+            {"id": 5, "name": "SHA256SUMS.txt", "state": "uploaded"},
         ],
     }
     request = httpx.Request("GET", upstream)
@@ -65,7 +65,7 @@ def test_downloads_only_link_uploaded_release_assets(tmp_path, monkeypatch):
         assert catalog["status"] == "published"
         assert catalog["release"] == "v0.1.0"
         urls = [row["url"] for row in catalog["packages"]]
-        base = "https://github.com/phierhager/econbench/releases/download/v0.1.0/"
+        base = "/api/downloads/v0.1.0/"
         assert urls == [
             base + "econbench-0.1.0-linux-x86_64.tar.gz",
             base + "econbench-0.1.0-macos-arm64.tar.gz",
@@ -75,6 +75,55 @@ def test_downloads_only_link_uploaded_release_assets(tmp_path, monkeypatch):
         assert catalog["checksums_url"] == base + "SHA256SUMS.txt"
         lookup.return_value = httpx.Response(403, request=request)
         assert client.get("/api/downloads").json()["status"] == "unavailable"
+
+
+def test_website_downloads_private_assets_without_a_visitor_token(tmp_path, monkeypatch):
+    client = client_for(tmp_path)
+    monkeypatch.setenv("ECONBENCH_RELEASES_TOKEN", "server-token")
+    filename = "econbench-0.1.0-linux-x86_64.tar.gz"
+    release = {
+        "tag_name": "v0.1.0",
+        "draft": False,
+        "prerelease": False,
+        "assets": [
+            {"id": 1, "name": filename, "state": "uploaded"},
+            {"id": 2, "name": "internal.txt", "state": "uploaded"},
+        ],
+    }
+    request = httpx.Request("GET", "https://api.github.com/repos/phierhager/econbench/releases/tags/v0.1.0")
+    signed_url = "https://release-assets.githubusercontent.com/package?signature=test"
+
+    def upstream(binary_request):
+        assert binary_request.headers["Authorization"] == "Bearer server-token"
+        assert binary_request.headers["Accept"] == "application/octet-stream"
+        assert binary_request.url.path.endswith("/releases/assets/1")
+        return reply
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(upstream))
+    path = "/api/downloads/v0.1.0/"
+    reply = httpx.Response(302, headers={"Location": signed_url})
+    with patch("econbench.downloads.httpx.get") as lookup:
+        lookup.return_value = httpx.Response(200, json=release, request=request)
+        with patch("econbench.downloads.httpx.Client", return_value=mock_client):
+            redirect = client.get(path + filename, follow_redirects=False)
+        assert redirect.status_code == 302
+        assert redirect.headers["Location"] == signed_url
+        assert redirect.headers["Cache-Control"] == "no-store"
+        assert mock_client.is_closed
+
+        mock_client = httpx.Client(transport=httpx.MockTransport(upstream))
+        reply = httpx.Response(200, stream=httpx.ByteStream(b"archive bytes"))
+        with patch("econbench.downloads.httpx.Client", return_value=mock_client):
+            download = client.get(path + filename)
+        assert download.content == b"archive bytes"
+        assert download.headers["Content-Disposition"] == f'attachment; filename="{filename}"'
+        assert mock_client.is_closed
+
+        lookup.reset_mock()
+        assert client.get(path + "internal.txt").status_code == 404
+        lookup.assert_not_called()
+        lookup.return_value = httpx.Response(200, json={**release, "draft": True}, request=request)
+        assert client.get(path + filename).status_code == 404
 
 
 def test_persistent_experiment_and_lossless_exports(tmp_path):
