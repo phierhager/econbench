@@ -187,14 +187,17 @@ def window_check(window, timeout: float = 90.0) -> CheckResult:
     script = "(() => { const a = document.querySelector('#app'); return a ? a.childElementCount : -1; })()"
     detail, ok = "workspace did not render in the native window", False
     try:
+        # Wait for the launch redirect to finish before sending code to the page.
+        if not window.events.loaded.wait(timeout):
+            return CheckResult("native_window", False, detail, round(time.monotonic() - started, 3))
         while time.monotonic() - started < timeout:
             try:
-                count = window.evaluate_js(script)
+                # evaluate_js uses eval(), which the workspace CSP disallows.
+                count = int(window.run_js(script))
             except Exception:
                 count = None
-            if isinstance(count, (int, float)) and count > 0:
-                title = window.evaluate_js("document.title")
-                detail, ok = f"native window rendered the workspace ({title})", True
+            if count is not None and count > 0:
+                detail, ok = "native window rendered the workspace", True
                 break
             time.sleep(0.5)
     finally:
