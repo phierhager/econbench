@@ -12,6 +12,12 @@ branch `master`, commit **`companion revision`**. The new
 repository is [`phierhager/econbench`](https://github.com/phierhager/econbench).
 The original repository and historical evidence remain separate and intact.
 
+Martin Bichler, Philip Hierhager, Kassian Köck and Fabian Pieroth examine which
+pricing algorithms firms would choose, how LLM pricing agents respond to
+forced price cuts, and how they play near a known final round in
+[*Would Firms Adopt LLM Pricing Agents? Algorithm-Choice Equilibria, Punishment Tests and Finite-Horizon Play*](https://arxiv.org/abs/2612.15329v1)
+(9 December 2026).
+
 ## What this arena establishes
 
 The paper's central experimental unit is the **deployed pricing system**. A model

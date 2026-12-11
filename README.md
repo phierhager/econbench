@@ -4,6 +4,9 @@ An experiment arena for evaluating **deployed LLM pricing systems** against one 
 
 Built on the deployment-interface questions in [*How language model agents reshape price competition*](https://arxiv.org/abs/2610.21711). This is an independently written replacement for [`companion research implementation`](https://arxiv.org/abs/2610.21711), not a claim to reproduce its published estimates. The original research code, logs and paper remain in that repository. See [research foundation](docs/research-foundation.md) for provenance and precise differences.
 
+For follow-up research on algorithm adoption, responses to price cuts, and
+play near a known final round, see [*Would Firms Adopt LLM Pricing Agents? Algorithm-Choice Equilibria, Punishment Tests and Finite-Horizon Play*](https://arxiv.org/abs/2612.15329v1).
+
 ## Start the arena
 
 Download the archive for your system from [GitHub Releases](https://github.com/phierhager/econbench/releases).
