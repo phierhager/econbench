@@ -10,7 +10,7 @@ permissions:
 jobs:
   test:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    if: github.ref == 'refs/heads/main'
+    if: github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -20,12 +20,12 @@ jobs:
         python-version: ['3.11', '3.12', '3.13']
         include:
           - os: Linux x86_64
-            runner: [self-hosted, Linux, X64]
+            runner: ubuntu-24.04
           - os: Windows x86_64
-            runner: [self-hosted, Windows, X64]
+            runner: windows-2025
             python-version: '3.12'
           - os: macOS arm64
-            runner: [self-hosted, macOS, ARM64]
+            runner: macos-15
             python-version: '3.12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,8 +39,8 @@ jobs:
       - run: python -m econbench.cli run examples/baseline.json --output result.json
 
   browser-ui:
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64]
+    if: github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,8 +62,8 @@ jobs:
       - run: npm run test:landing
 
   locked-runtime:
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64]
+    if: github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

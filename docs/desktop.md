@@ -92,18 +92,17 @@ desktops already have them.
 
 ## Continuous integration and releases
 
-- `checks.yml` runs the test suite on self-hosted Linux, Windows and macOS
-  runners for pushes to `main`. It also runs the browser UI, landing page, and
-  hash-locked runtime tests.
-- `desktop.yml` builds four targets on pushes to `main` and version tags using
-  matching self-hosted runners: Linux x86-64, Windows x86-64, macOS Apple
-  silicon, and macOS Intel. The Linux runner needs Docker to build inside
-  Ubuntu 22.04. Each job tests the Python code, the website, and the extracted
-  archive, including the native window. Only tag runs upload release artifacts.
+- The workflows run on standard GitHub-hosted runners when the repository is
+  public. `checks.yml` runs the test suite on Linux, Windows and macOS for
+  pushes to `main`, plus the browser UI, landing page and locked runtime checks.
+- `desktop.yml` builds Linux x86-64, Windows x86-64, macOS Apple silicon and
+  macOS Intel on pushes to `main` and version tags. The Linux build uses an
+  Ubuntu 22.04 container. Each job tests the Python code, the website and the
+  extracted archive, including the native window. Tag runs upload release
+  artifacts.
 - Pushing a tag `vX.Y.Z` that matches `econbench/__init__.py` publishes a GitHub
   Release after all four targets pass. The tagged commit must already be on
-  `main`. The release attaches the four archives and `SHA256SUMS`. The Linux
-  release runner needs the GitHub CLI on its PATH.
+  `main`. The release attaches the four archives and `SHA256SUMS`.
 - The release job runs in the `release` environment. In the repository
   settings, add required reviewers to that environment, and a tag ruleset that
   restricts who may create `v*` tags. Then no single account can publish a
@@ -176,5 +175,5 @@ Known limits:
   available, the session cookie lives in the user's normal browser. Browsers
   share loopback cookies across ports, so another local service on `127.0.0.1`
   could receive it. Prefer the native window on shared computers.
-- **Architectures.** CI builds Linux x86_64, Windows x86_64 and macOS arm64.
-  Intel Macs and Linux/Windows on ARM need their own build runners.
+- **Architectures.** CI builds Linux x86-64, Windows x86-64, macOS Apple silicon
+  and macOS Intel.

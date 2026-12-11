@@ -1,7 +1,7 @@
 """Preview Apache hardening; --apply requires sudo and backs up before reloading.
 
-This script is specific to this VM's existing two virtual-host files. It leaves
-institutional certificate renewal, SSH, the firewall and access policy alone.
+Use this helper with a default HTTP site and a named HTTPS virtual host
+that already proxies EconBench to a loopback address.
 """
 
 import argparse
@@ -15,29 +15,37 @@ import subprocess
 import tempfile
 
 
-def proposed_changes(directory):
+def proposed_changes(directory, hostname, https_site):
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", hostname):
+        raise ValueError("Expected a hostname without a scheme, port or path.")
+    if Path(https_site).name != https_site or not https_site.endswith(".conf") or https_site == "000-default.conf":
+        raise ValueError("Expected the filename of a separate HTTPS virtual host.")
+
     changes = {}
     path = directory / "000-default.conf"
     old = path.read_text()
+    redirect = f"Redirect permanent / https://{hostname}/"
     new, count = re.subn(
         r"(?m)^\s*DocumentRoot /var/www/html\s*$",
-        '\n    # EconBench: use encrypted connections for all visitors.\n'
-        '    Redirect permanent / https://econbench.example.org/',
+        "\n    # EconBench: use encrypted connections for all visitors.\n"
+        f"    {redirect}",
         old,
     )
-    if count != 1 and "Redirect permanent / https://econbench.example.org/" not in old:
+    if count != 1 and redirect not in old:
         raise ValueError("Unexpected HTTP virtual host; review it manually before changing it.")
     if new != old:
         changes[path] = (old, new)
-    path = directory / "workspace.example.org.conf"
+    path = directory / https_site
     old = path.read_text()
-    if old.count("<VirtualHost *:443>") != 1 or "127.0.0.1:8005" not in old:
+    proxy = re.search(r"(?mi)^[ \t]*ProxyPass[ \t]+/[ \t]+http://127\.0\.0\.1:[0-9]+/?(?=[ \t]|$)", old)
+    if old.count("<VirtualHost *:443>") != 1 or not proxy:
         raise ValueError("Unexpected HTTPS virtual host; review it manually before changing it.")
     new = old
-    if "ServerAlias econbench.example.org" not in new:
+    configured_names = re.findall(r"(?mi)^[ \t]*Server(?:Name|Alias)[ \t]+([^\n]+)", new)
+    if not any(hostname.lower() in names.lower().split() for names in configured_names):
         new, count = re.subn(
-            r"(?m)^(\s*ServerName\s+workspace-host\.cit\.tum\.de)\s*$",
-            r"\1\n    ServerAlias econbench.example.org",
+            r"(?mi)^([ \t]*ServerName[ \t]+\S+[ \t]*)$",
+            rf"\1\n    ServerAlias {hostname}",
             new,
         )
         if count != 1:
@@ -76,16 +84,18 @@ def atomic_write(path, text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hostname", required=True, help="Public hostname for EconBench")
+    parser.add_argument("--https-site", required=True, help="HTTPS configuration filename in sites-available")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    changes = proposed_changes(Path("/etc/apache2/sites-available"))
+    changes = proposed_changes(Path("/etc/apache2/sites-available"), args.hostname, args.https_site)
     if not changes:
         print("Apache hardening is already configured.")
         return
     for path, (old, new) in changes.items():
         print("".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), fromfile=str(path), tofile=str(path))), end="")
     if not args.apply:
-        print("\nPreview only. Apply with: sudo python3 scripts/harden_apache.py --apply")
+        print("\nPreview only. Run with sudo and add --apply to apply these changes.")
         return
     if os.geteuid() != 0:
         raise SystemExit("Applying these system configuration changes requires sudo.")

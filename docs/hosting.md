@@ -9,7 +9,7 @@ The repository can remain private. Render supports [Deploy buttons with private 
 ## Deploy
 
 1. Open [Deploy to Render](https://render.com/deploy?repo=https://github.com/phierhager/econbench) and sign in or create a Render account.
-2. Connect GitHub and grant the Render GitHub App access to `phierhager/econbench`. If the deployment button cannot find the private repository, open **Render Dashboard → New → Blueprint**, connect that repository, and use `render.yaml` on `main`.
+2. Connect GitHub and grant the Render GitHub App access to `phierhager/econbench`. You can also open **Render Dashboard → New → Blueprint**, connect the repository, and use `render.yaml` on `main`.
 3. Review the proposed service and disk and create the Blueprint. The initial service is the smallest paid compute plan (`0.5c-512mb`) with a 1 GB disk in Frankfurt. Choose more memory for larger runs; runtime memory depends on periods, firms, seeds, retained calls and concurrent jobs.
 4. Wait for the service to become live. Render supplies its actual HTTPS URL in the dashboard. The service name can acquire a suffix, so use the returned URL rather than assuming a hostname.
 5. In the service's **Environment** settings, retrieve the generated `ECONBENCH_PASSWORD`, or set a strong replacement and choose **Save and deploy**. The default username is **`econbench`**. Opening the URL presents the browser's standard username/password dialog.

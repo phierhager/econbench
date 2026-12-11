@@ -65,19 +65,21 @@ Do not directly replace a `password_hash` with a plaintext password.
 
 ## Apache changes requiring sudo
 
-The helper is specific to this VM's existing virtual hosts. Preview:
+The helper takes the public hostname and the HTTPS virtual host filename.
+It expects an existing HTTPS proxy to EconBench on loopback. Preview with
+your own hostname and filename in place of these examples.
 
 ```sh
-python3 scripts/harden_apache.py
+python3 scripts/harden_apache.py --hostname econbench.example.org --https-site workspace.example.org.conf
 ```
 
 Apply from the repository directory:
 
 ```sh
-sudo python3 scripts/harden_apache.py --apply
+sudo python3 scripts/harden_apache.py --hostname econbench.example.org --https-site workspace.example.org.conf --apply
 ```
 
-It redirects the default HTTP site to `https://econbench.example.org`,
+It redirects the default HTTP site to the supplied HTTPS address,
 adds that HTTPS hostname as an explicit alias, strips caller-supplied forwarding
 chains before Apache adds the actual peer, and adds a 2 MiB request limit and
 security headers. It preserves the existing certificate paths and proxy target.
@@ -85,33 +87,29 @@ Original configuration is backed up under `/etc/apache2/econbench-backups/`.
 It tests configuration before and after changes, reloads gracefully, and restores
 the old files if validation or reload fails.
 
-Coordinate with IT so these edits are retained in their Ansible configuration.
-The helper does not change SSH, firewall rules, institutional certificate renewal
-or who is permitted to visit the site. Restricting the site to TUM/VPN users is an
-access policy decision and should use IT's actual approved networks.
+Coordinate with the server administrator so these edits are retained by the
+deployment's configuration management. Apply any VPN or network access policy
+using the approved networks for that deployment.
 
-After applying, verify HTTP redirects and HTTPS still requires login:
+After applying, verify that HTTP redirects, the landing page is public, and the
+workspace requires login.
 
 ```sh
 curl -I http://econbench.example.org/
 curl -I https://econbench.example.org/
+curl -I https://econbench.example.org/app/
 ```
 
-Expected statuses are 301 and 401 respectively, or temporarily 429 if your source
-has exceeded the login-attempt limit. Keep valid login credentials out of curl
-command arguments and shell history.
+The expected statuses are 301, 200 and 401. The workspace may temporarily
+return 429 if your source has exceeded the login-attempt limit. Keep valid
+login credentials out of command arguments and shell history.
 
 ## Maintenance
 
-The VM's unattended-upgrades service was enabled and active when checked on
-2026-11-10. System package and firewall administration require sudo. The project's
-installed Python environment was audited with pip-audit; pip was upgraded to 26.3
-and a repeat audit reported no known vulnerabilities. That result is time-bound
-and does not inspect application logic or unknown vulnerabilities.
-
-Keep dependency audit tooling separate from the runtime environment, and repeat
-audits after dependency changes or newly published advisories. Keep private
-backups of important research results outside this VM.
+Keep the operating system and runtime dependencies patched. Run dependency
+audits after changes or newly published advisories, using tooling separate from
+the runtime environment. Keep private backups of important research results
+outside the application host.
 
 References: [OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html),
 [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html),
