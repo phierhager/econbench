@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .auth import WorkspaceAuthMiddleware, auth_configuration_valid
+from .downloads import package_downloads
 from .schema import AgentConfig, ExperimentConfig
 from .storage import Store
 from .credentials import (
@@ -93,6 +94,11 @@ def health():
         status_code=200 if valid else 503,
         media_type="application/json",
     )
+
+
+@app.get("/api/downloads")
+def downloads():
+    return package_downloads()
 
 
 @app.exception_handler(RequestValidationError)

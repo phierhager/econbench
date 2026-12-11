@@ -116,6 +116,7 @@ const state = {
   compare: new Set(),
   loading: true,
   connectionBusy: null,
+  downloads: null,
   disclosures: {},
   error: null,
 };
@@ -193,6 +194,7 @@ function shell() {
     ["experiments", "flask", "My studies"],
     ["compare", "compare", "Compare"],
     ["methodology", "book", "How it works"],
+    ["downloads", "download", "Downloads"],
   ]
     .map(
       ([p, i, l]) =>
@@ -200,7 +202,7 @@ function shell() {
     )
     .join(
       "",
-    )}</nav><div class="sidebar-foot"><div class="research-label"><span class="dot"></span> Built for independent research</div><p>Grounded in the science of<br>algorithmic price competition.<br><a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener">Read the foundational paper ↗</a></p></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb">Research console <span>/</span><strong>${{ workspace: "Workspace", experiments: "My studies", compare: "Compare studies", methodology: "How it works", connections: "Models & API keys" }[state.page]}</strong></div><div class="top-actions"><span class="environment"><span class="dot"></span> Private browser workspace</span><div class="avatar" title="Local research workspace">EB</div></div></header><main id="main">${content()}<footer class="footer"><span>EconBench · An open arena for pricing competition research</span><span><span class="dot"></span> Transparent methods. Auditable outcomes.</span></footer></main></div>`;
+    )}</nav><div class="sidebar-foot"><div class="research-label"><span class="dot"></span> Built for independent research</div><p>Grounded in the science of<br>algorithmic price competition.<br><a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener">Read the foundational paper ↗</a></p></div></aside><div class="shell"><header class="topbar"><div class="breadcrumb">Research console <span>/</span><strong>${{ workspace: "Workspace", experiments: "My studies", compare: "Compare studies", methodology: "How it works", connections: "Models & API keys", downloads: "Downloads" }[state.page]}</strong></div><div class="top-actions"><span class="environment"><span class="dot"></span> Private browser workspace</span><div class="avatar" title="Local research workspace">EB</div></div></header><main id="main">${content()}<footer class="footer"><span>EconBench · An open arena for pricing competition research</span><span><span class="dot"></span> Transparent methods. Auditable outcomes.</span></footer></main></div>`;
 }
 function render() {
   document.querySelectorAll("details[data-disclosure]").forEach((d) => {
@@ -218,6 +220,7 @@ function content() {
   if (state.page === "experiments") return experimentsPage();
   if (state.page === "compare") return comparePage();
   if (state.page === "methodology") return methodology();
+  if (state.page === "downloads") return downloadsPage();
   return workspace();
 }
 function workspace() {
@@ -664,6 +667,37 @@ function comparePage() {
           )}</tbody></table></div><p class="footnote">These are descriptive comparisons of independently run experiments. A causal claim requires a controlled design with matched treatments and adequate independent replications.</p><section class="panel audit"><div class="panel-head" style="padding-bottom:18px"><div><h2>Exact comparison manifests</h2><p>Inspect model identifiers, prompts, information access, and every parameter before drawing conclusions.</p></div></div>${selected.map((e) => `<details><summary>${esc(e.config.name)} · complete configuration</summary><pre>${esc(JSON.stringify(e.config, null, 2))}</pre></details>`).join("")}</section>`
   }`;
 }
+function downloadsPage() {
+  const catalog = state.downloads;
+  const status = {
+    pending: "No packages have been published yet.",
+    published: `Release ${esc(catalog?.release)}`,
+    unavailable: "Could not check the current release.",
+    unconfigured: "Check GitHub Releases for package availability.",
+  }[catalog?.status] || "Checking for published packages…";
+  const missing = catalog?.status === "pending" || catalog?.status === "published"
+    ? "Not published"
+    : "Check GitHub";
+  const rows = (catalog?.packages || []).map(({ platform, format, filename, url }) => `
+    <tr>
+      <th scope="row">${esc(platform)}</th>
+      <td>.${esc(format)}</td>
+      <td>${url ? `<a href="${esc(url)}">${esc(filename)}</a>` : missing}</td>
+    </tr>`).join("");
+  return `<div class="page-head"><div><h1>Downloads</h1>
+    <p class="subtitle">Portable builds include Python. Extract the archive and follow its START.md.</p>
+    </div></div>
+    <section class="panel page-panel methodology">
+      <p role="status">${status}</p>
+      ${rows ? `<div class="table-wrap"><table aria-label="Portable EconBench packages">
+        <thead><tr><th scope="col">Platform</th><th scope="col">Format</th><th scope="col">Package</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>` : ""}
+      ${catalog?.checksums_url ? `<p><a href="${esc(catalog.checksums_url)}">SHA-256 checksums</a></p>` : ""}
+      <p><a href="https://github.com/phierhager/econbench/releases">View GitHub Releases</a>.
+        Sign in with a GitHub account that has access to the repository.</p>
+    </section>`;
+}
+
 function methodology() {
   return `<div class="page-head"><div><p class="eyebrow">METHODS & INTERPRETATION</p><h1>Know what you are measuring.</h1><p class="subtitle">Explicit market rules, transparent references, and a reproducible record of every deployment.</p></div></div><article class="panel page-panel methodology"><p>EconBench is an independently implemented sandbox inspired by <a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener">How language model agents reshape price competition</a>. It evaluates the deployed system: foundation model, prompt, information interface, output representation, memory, and decision cadence. Its presets are not claims of exact paper replication.</p><h2>Two explicit market environments</h2><p><strong>Homogeneous Bertrand.</strong> The lowest-priced firm receives all demand; equal lowest prices split demand equally. Demand is zero above the reservation value. Profit is <code>(price − marginal cost) × quantity</code>. Consumer surplus is <code>demand × (reservation value − transaction price)</code> when served. This market can redistribute surplus from consumers to firms without reducing total welfare.</p><p><strong>Differentiated logit.</strong> Demand shares follow <code>exp((quality − price)/μ)</code>, normalized across all firms and the outside option. The outside option allows consumers not to buy. Consumer surplus is the log-sum surplus relative to that option, multiplied by market size. The market uses symmetric quality and marginal cost.</p><h2>Benchmarks that respect the action space</h2><p>Homogeneous price elevation is normalized between the feasible competitive reference (marginal cost, or the configured floor when higher) and the feasible joint-profit reference. A finite price grid can admit multiple symmetric Nash prices. EconBench enumerates grid deviations and reports those grid references separately; point-output LLMs may choose continuous prices.</p><p>For logit markets, competitive and joint-profit references solve the bounded continuous symmetric market. Grid learners are restricted to their displayed grid. Reference prices are diagnostics, not evidence that a dynamic learning process has reached an equilibrium.</p><h2>Outcome measures</h2><details open><summary>Posted prices, transactions, and welfare</summary><p>Posted-price elevation averages the firms’ posted prices. Transaction price weights prices by actual quantities sold. These differ when high-priced firms make few or no sales. Consumer surplus, producer surplus (industry profit), total welfare, within-run price volatility, and firm profit shares describe separate aspects of the outcome. Undefined ratios are reported as unavailable.</p></details><details><summary>External regret and undercutting</summary><p>External regret compares an agent’s realized profit to the best fixed grid price evaluated against the rivals’ observed price paths. This is a path-conditioned diagnostic; it is not policy regret and does not simulate how rivals would respond to a changed policy. Undercutting measures how often a firm posts a price below every rival.</p></details><details><summary>Independent seeds and confidence intervals</summary><p>Each seed creates independent random streams for firms. Reported 95% Student-t intervals use seed-level metric estimates. Periods within a trajectory are dependent and are never treated as independent observations. A single seed has no confidence interval. Model providers can remain nondeterministic even with fixed environment seeds.</p></details><h2>Deployment is the experimental treatment</h2><p><code>P-R-1</code> denotes point output, raw history, and one-period decision cadence. <code>D-S-25</code> denotes grid-distribution output, summarized history, and 25-period cadence. These codes do not specify the complete deployment. Exact prompts, history windows, rival visibility, persistent language memory, model identifiers, and temperature remain in the experiment manifest.</p><p>Firms know the demand equation, symmetric product primitives, marginal cost, price bounds, grid, and initial market size. Future demand-shock timing and magnitude are not announced; agents observe their own realized quantity and profit feedback. Prices are chosen simultaneously using past information. Hidden-rival treatments receive own-price, own-quantity, and own-profit feedback only. Distributional policies persist between interventions and are sampled independently each period. Invalid structured model output fails the experiment; it is never replaced by a synthetic decision.</p><h2>From a sandbox finding to a regulatory assessment</h2><p>Elevated prices, persistent high margins, or correlated trajectories do not by themselves establish collusion, a legal violation, or a dynamic equilibrium. Examine controls, welfare, market realism, independent replications, and counterfactual interventions. Model costs are recorded as usage where available and are not subtracted from market profits. These stylized markets are a controlled starting point rather than a complete representation of a real industry.</p><div class="notice">Export the complete JSON audit with every assessment. Preserve the exact configuration, seed-level paths, structured interactions, benchmark definitions, software provenance, and evaluation window.</div></article>`;
 }
@@ -940,6 +974,13 @@ document.addEventListener("click", async (ev) => {
   if (!b) return;
   if (b.dataset.page) {
     state.page = b.dataset.page;
+    if (state.page === "downloads") {
+      state.downloads = null;
+      render();
+      state.downloads = await api("/api/downloads").catch(() => ({ status: "unavailable" }));
+      if (state.page === "downloads") render();
+      return;
+    }
     if (state.page === "connections")
       refreshStatus()
         .then(render)

@@ -4,6 +4,7 @@ import json
 import time
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from econbench import api
@@ -23,6 +24,57 @@ def await_job(client, job_id):
             return result
         time.sleep(0.01)
     raise AssertionError("Job did not finish")
+
+
+def test_downloads_only_link_uploaded_release_assets(tmp_path, monkeypatch):
+    client = client_for(tmp_path)
+    monkeypatch.delenv("ECONBENCH_RELEASES_TOKEN", raising=False)
+    catalog = client.get("/api/downloads").json()
+    assert catalog["status"] == "unconfigured"
+    assert [row["platform"] for row in catalog["packages"]] == [
+        "Linux x86-64", "macOS Apple silicon", "macOS Intel", "Windows x86-64",
+    ]
+    assert all(row["url"] is None for row in catalog["packages"])
+
+    monkeypatch.setenv("ECONBENCH_RELEASES_TOKEN", "test-token")
+    upstream = "https://api.github.com/repos/phierhager/econbench/releases"
+    release = {
+        "tag_name": "v0.1.0",
+        "draft": False,
+        "prerelease": False,
+        "assets": [
+            {"name": "econbench-0.1.0-linux-x86_64.tar.gz", "state": "uploaded"},
+            {"name": "econbench-0.1.0-macos-arm64.tar.gz", "state": "uploaded"},
+            {"name": "econbench-0.1.0-macos-x86_64.tar.gz", "state": "uploaded"},
+            {"name": "econbench-0.1.0-windows-x86_64.zip", "state": "starter"},
+            {"name": "SHA256SUMS.txt", "state": "uploaded"},
+        ],
+    }
+    request = httpx.Request("GET", upstream)
+    with patch("econbench.downloads.httpx.get") as lookup:
+        lookup.return_value = httpx.Response(200, json=[], request=request)
+        assert client.get("/api/downloads").json()["status"] == "pending"
+        lookup.return_value = httpx.Response(
+            200,
+            json=[{**release, "tag_name": "v0.2.0", "draft": True}, release],
+            request=request,
+        )
+        response = client.get("/api/downloads")
+        catalog = response.json()
+        assert "test-token" not in response.text
+        assert catalog["status"] == "published"
+        assert catalog["release"] == "v0.1.0"
+        urls = [row["url"] for row in catalog["packages"]]
+        base = "https://github.com/phierhager/econbench/releases/download/v0.1.0/"
+        assert urls == [
+            base + "econbench-0.1.0-linux-x86_64.tar.gz",
+            base + "econbench-0.1.0-macos-arm64.tar.gz",
+            base + "econbench-0.1.0-macos-x86_64.tar.gz",
+            None,
+        ]
+        assert catalog["checksums_url"] == base + "SHA256SUMS.txt"
+        lookup.return_value = httpx.Response(403, request=request)
+        assert client.get("/api/downloads").json()["status"] == "unavailable"
 
 
 def test_persistent_experiment_and_lossless_exports(tmp_path):

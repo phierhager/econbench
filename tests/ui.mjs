@@ -49,9 +49,14 @@ const connections = {
 };
 let lastCredentialProvider = null;
 let credentialRequests = 0;
+const downloadCatalog = {
+  status: "pending",
+  packages: [{ platform: "Linux x86-64", format: "tar.gz", url: null }],
+};
 w.fetch = async (url, options) => {
   let data;
   if (url === "/api/example") data = example;
+  else if (url === "/api/downloads") data = structuredClone(downloadCatalog);
   else if (url === "/api/status")
     data = {
       providers: structuredClone(connections),
@@ -255,6 +260,21 @@ assert.match(doc.body.textContent, /Consumer surplus/);
 assert.match(doc.body.textContent, /Comparison study/);
 click('[data-page="methodology"]');
 assert.match(doc.body.textContent, /External regret/);
+click('[data-page="downloads"]');
+await new Promise((r) => setTimeout(r, 0));
+assert.match(doc.querySelector("main").textContent, /No packages have been published yet/);
+assert.match(doc.querySelector("tbody").textContent, /Linux x86-64/);
+assert.equal(doc.querySelector("tbody a"), null);
+downloadCatalog.status = "published";
+downloadCatalog.release = "v0.1.0";
+const filename = "econbench-0.1.0-linux-x86_64.tar.gz";
+const releaseBase = "https://github.com/phierhager/econbench/releases/download/v0.1.0/";
+Object.assign(downloadCatalog.packages[0], { filename, url: releaseBase + filename });
+downloadCatalog.checksums_url = releaseBase + "SHA256SUMS.txt";
+click('[data-page="downloads"]');
+await new Promise((r) => setTimeout(r, 0));
+assert.equal(doc.querySelector("tbody a").href, releaseBase + filename);
+assert.ok(doc.querySelector(`a[href="${downloadCatalog.checksums_url}"]`));
 click('[data-page="workspace"]');
 click('[data-tab="audit"]');
 assert.match(doc.body.textContent, /Benchmark calculations/);
