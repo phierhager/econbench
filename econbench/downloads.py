@@ -3,7 +3,8 @@
 The server never maps a URL to a path directly. A download is offered only when
 it appears in ``manifest.json``, has a release-archive name, exists as a regular
 file inside the downloads directory and still has the published size. Publishing
-(``scripts/publish_downloads.py``) computes the SHA-256 digests shown to users.
+(``econbench publish-downloads`` or ``econbench sync-downloads``) computes the
+SHA-256 digests shown to users.
 """
 
 from __future__ import annotations
@@ -260,8 +261,13 @@ def publish(
     )
     write_manifest(directory, manifest)
     if prune:
-        keep = {f.filename for f in manifest.files}
-        for old in directory.iterdir():
-            if parse_artifact_name(old.name) and old.name not in keep:
-                old.unlink()
+        prune_archives(directory, manifest)
     return manifest
+
+
+def prune_archives(directory: Path, manifest: DownloadManifest) -> None:
+    """Remove only recognized release archives outside the current manifest."""
+    keep = {f.filename for f in manifest.files}
+    for old in directory.iterdir():
+        if parse_artifact_name(old.name) and old.name not in keep:
+            old.unlink()

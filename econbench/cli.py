@@ -39,7 +39,26 @@ def main():
         required=True,
         help="The release's SHA256SUMS; every archive must match before publishing",
     )
+    sync = sub.add_parser(
+        "sync-downloads", help="Update website downloads from the latest public GitHub release"
+    )
+    sync.add_argument("--repository", required=True, help="Public GitHub owner/repository")
+    sync.add_argument("--dest", type=Path, default=None, help="Defaults to ECONBENCH_DOWNLOADS_DIR")
+    sync.add_argument("--prune", action="store_true", help="Remove previously published archives")
     args = parser.parse_args()
+    if args.command == "sync-downloads":
+        import httpx
+
+        from .downloads import downloads_dir
+        from .release_sync import sync_release
+
+        os.umask(0o022)
+        try:
+            manifest, changed = sync_release(args.repository, args.dest or downloads_dir(), prune=args.prune)
+        except (OSError, ValueError, httpx.HTTPError) as error:
+            parser.exit(1, f"Download sync failed: {error}\n")
+        print(f"Published {manifest.version}" if changed else f"Downloads already match {manifest.version}")
+        return
     if args.command == "publish-downloads":
         from .downloads import downloads_dir, publish as publish_archives, read_checksums
 

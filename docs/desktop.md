@@ -112,6 +112,50 @@ All third-party Actions are pinned to full commit SHAs. Update them deliberately
 
 ## Offering downloads on the website
 
+### Automatic updates from GitHub Releases
+
+First update the server's checkout and installed package using its usual
+deployment procedure (`git pull --ff-only` followed by `uv sync --locked --no-dev`,
+or reinstall the package if you use pip). Then run this once as the same OS user
+that owns the website's downloads:
+
+```sh
+.venv/bin/econbench sync-downloads --repository phierhager/econbench \
+  --dest /absolute/path/to/website-data/downloads
+```
+
+Use the website's actual `ECONBENCH_DOWNLOADS_DIR` (or its data directory's
+`downloads` subfolder) for `--dest`. The command fetches the latest published
+stable GitHub Release, requires all four desktop archives, verifies them against
+`SHA256SUMS`, then atomically updates the website's manifest. The running site
+notices the new manifest without restarting. No GitHub token is needed for this
+public repository.
+
+To keep it updated, add this line with `crontab -e` on that server, replacing the
+three absolute paths with your repository, downloads and log locations:
+
+```cron
+*/5 * * * * cd /absolute/path/to/econbench && /usr/bin/flock -n .downloads-sync.lock .venv/bin/econbench sync-downloads --repository phierhager/econbench --dest /absolute/path/to/website-data/downloads >> /absolute/path/to/download-sync.log 2>&1
+```
+
+This checks every five minutes. `flock` prevents overlapping syncs. Unchanged
+releases fetch only metadata and checksums, then verify the local files, without
+downloading the archives again. Failed downloads, incomplete releases and
+checksum mismatches keep the current downloads available and exit with an error
+in the log. Older releases cannot replace a newer published version. The sync
+installs archives only; it never pulls or runs release code on the server.
+
+New downloads appear after a successful **tagged release**, once the existing
+desktop workflow has tested all four platforms and published its assets. A
+`main` build on its own does not publish a release. This also works for releases
+created by the workflow's `GITHUB_TOKEN`, which [does not trigger another
+release-event workflow](https://docs.github.com/en/actions/concepts/security/github_token).
+
+Older archives remain available for existing links. Add `--prune` to the sync
+command if you want to delete archives from previous versions after publishing.
+
+### Manual publishing
+
 Copy a release's archives and `SHA256SUMS` to the server, then publish:
 
 ```sh
