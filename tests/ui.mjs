@@ -104,7 +104,7 @@ const src = fs.readFileSync("econbench/static/app.js", "utf8");
 await w.eval(
   "(async()=>{" +
     src +
-    ";globalThis.__test={state,render,metrics,records,applyPreset};})()",
+    ";globalThis.__test={state,render,metrics,records,applyPreset,chart};})()",
 );
 const doc = w.document;
 const click = (q) => {
@@ -128,6 +128,8 @@ assert.equal(
 );
 assert.equal(doc.querySelectorAll(".metrics .metric-card").length, 8);
 assert.ok(doc.querySelectorAll("svg.chart").length >= 3);
+const longRows = new Array(160_000).fill({ price: 4 });
+assert.match(w.__test.chart(longRows, [{ get: (row) => row.price }]), /160000 periods/);
 click('[data-price="transaction"]');
 assert.match(doc.body.textContent, /Price paid by buyers/);
 click('[data-disclosure="result-view"] > summary');
@@ -224,6 +226,13 @@ assert.equal(w.__test.state.config.agents.length, 3);
 click('[data-remove-agent="2"]');
 assert.equal(w.__test.state.config.agents.length, 2);
 click('[data-preset="baseline"]');
+input("periods", "10001");
+assert.equal(doc.getElementById("periods").hasAttribute("max"), false);
+assert.equal(doc.getElementById("periods").validity.valid, true);
+input("agents.0.kind", "llm");
+assert.equal(doc.getElementById("periods").validity.rangeOverflow, true);
+input("agents.0.kind", "exp3");
+assert.equal(doc.getElementById("periods").validity.valid, true);
 const marketDetails = doc.querySelector('[data-disclosure="market-settings"]');
 marketDetails.open = false;
 doc

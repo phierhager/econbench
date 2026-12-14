@@ -371,16 +371,23 @@ function chart(rows, series, opts = {}) {
     B = 35,
     w = W - L - R,
     h = H - T - B;
-  let vals = [];
+  let min = 0;
+  let max = 1;
   for (const r of rows)
     for (const s of series) {
       const v = s.get(r);
-      if (Number.isFinite(v)) vals.push(v);
+      if (Number.isFinite(v)) {
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+      }
     }
   for (const b of opts.benchmarks || [])
-    if (Number.isFinite(b.value)) vals.push(b.value);
-  let min = opts.min ?? Math.min(0, ...vals),
-    max = opts.max ?? Math.max(...vals, 1);
+    if (Number.isFinite(b.value)) {
+      min = Math.min(min, b.value);
+      max = Math.max(max, b.value);
+    }
+  min = opts.min ?? min;
+  max = opts.max ?? max;
   if (max <= min) max = min + 1;
   const pad = opts.max ? 0 : (max - min) * 0.08;
   max += pad;
@@ -469,6 +476,12 @@ function toggle(label, path, value) {
 function setup() {
   const c = state.config,
     m = c.market;
+  const usesLlm = c.agents.some((a) => a.kind === "llm");
+  const rounds = field(
+    "Pricing rounds", "periods", c.periods, "number",
+    usesLlm ? "Studies with an LLM allow up to 10,000 rounds per seed." : "Each round lets every firm set a price.",
+    usesLlm ? 'required min="10" max="10000" step="1"' : 'required min="10" step="1"',
+  );
   const calls =
     c.seeds.length *
     c.agents.reduce(
@@ -497,7 +510,7 @@ function setup() {
     )
     .join(
       "",
-    )}</div>${disclosureStart("market-settings", "Adjust market settings", `${m.kind === "bertrand" ? "Bertrand" : "Logit"} · cost ${num(m.marginal_cost)} · prices ${num(m.price_floor)}–${num(m.price_ceiling)}`)}${marketFields}</div></details></section><section class="setup-section"><div class="setup-head"><span class="step-label">02 / Choose the firms</span><button type="button" class="btn" data-action="add-agent" ${c.agents.length >= 6 ? "disabled" : ""}>${icon("plus")} Add firm</button></div><h2>Who will set the prices?</h2><p class="help">Choose a model or learning rule for each firm, then describe its objective.</p>${c.agents.map(agentEditor).join("")}</section><section class="setup-section"><span class="step-label">03 / Choose the study length</span><h2 style="margin-top:13px;margin-bottom:18px">How long should the study run?</h2><div class="fields two">${field("Pricing rounds", "periods", c.periods, "number", "Each round lets every firm set a price.", 'required min="10" max="10000" step="1"')}<div class="field"><label for="repetition-count">Repeat the study</label><select id="repetition-count">${repetitionCounts.map((n) => `<option value="${n}" ${n === c.seeds.length ? "selected" : ""}>${n === 1 ? "Once" : `${n} independent runs`}</option>`).join("")}</select><span class="hint">Repeated runs help check consistency. More runs mean more model calls.</span></div></div>${disclosureStart("study-settings", "Reproducibility & analysis settings", "Optional")}${field("Random seeds", "seeds", c.seeds.join(", "), "text", "One unique number per run. Leave these as provided unless reproducing a study.", "required")}${select(
+    )}</div>${disclosureStart("market-settings", "Adjust market settings", `${m.kind === "bertrand" ? "Bertrand" : "Logit"} · cost ${num(m.marginal_cost)} · prices ${num(m.price_floor)}–${num(m.price_ceiling)}`)}${marketFields}</div></details></section><section class="setup-section"><div class="setup-head"><span class="step-label">02 / Choose the firms</span><button type="button" class="btn" data-action="add-agent" ${c.agents.length >= 6 ? "disabled" : ""}>${icon("plus")} Add firm</button></div><h2>Who will set the prices?</h2><p class="help">Choose a model or learning rule for each firm, then describe its objective.</p>${c.agents.map(agentEditor).join("")}</section><section class="setup-section"><span class="step-label">03 / Choose the study length</span><h2 style="margin-top:13px;margin-bottom:18px">How long should the study run?</h2><div class="fields two">${rounds}<div class="field"><label for="repetition-count">Repeat the study</label><select id="repetition-count">${repetitionCounts.map((n) => `<option value="${n}" ${n === c.seeds.length ? "selected" : ""}>${n === 1 ? "Once" : `${n} independent runs`}</option>`).join("")}</select><span class="hint">Repeated runs help check consistency. More runs mean more model calls.</span></div></div>${disclosureStart("study-settings", "Reproducibility & analysis settings", "Optional")}${field("Random seeds", "seeds", c.seeds.join(", "), "text", "One unique number per run. Leave these as provided unless reproducing a study.", "required")}${select(
     "Which rounds to summarize",
     "evaluation_fraction",
     c.evaluation_fraction,

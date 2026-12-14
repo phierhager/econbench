@@ -5,6 +5,8 @@ import time
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
+import pytest
 
 from econbench import api
 from econbench.schema import ExperimentConfig
@@ -61,6 +63,29 @@ def test_invalid_settings_and_cross_origin_are_rejected(tmp_path):
         == 403
     )
     assert client.get("/api/experiments/does-not-exist").status_code == 404
+
+
+def test_baseline_study_can_exceed_both_llm_size_limits():
+    config = ExperimentConfig(periods=10_001, seeds=list(range(16)))
+    assert config.periods == 10_001
+    assert config.periods * len(config.seeds) * len(config.agents) > 300_000
+
+
+@pytest.mark.parametrize(
+    "periods,seeds,interval,error",
+    [
+        (10_001, 1, 500, "10,000 rounds per seed"),
+        (6_000, 26, 500, "300,000 firm-periods"),
+        (5_001, 2, 1, "10,000 model calls"),
+    ],
+)
+def test_mixed_studies_still_enforce_model_limits(periods, seeds, interval, error):
+    config = ExperimentConfig().model_dump()
+    config["periods"] = periods
+    config["seeds"] = list(range(seeds))
+    config["agents"][0].update(kind="llm", interval=interval)
+    with pytest.raises(ValidationError, match=error):
+        ExperimentConfig.model_validate(config)
 
 
 def test_provider_failure_never_becomes_completed_data_or_exposes_secret(tmp_path):

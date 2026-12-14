@@ -105,7 +105,7 @@ class ExperimentConfig(StrictModel):
         min_length=2,
         max_length=6,
     )
-    periods: int = Field(default=300, ge=10, le=10000)
+    periods: int = Field(default=300, ge=10)
     seeds: list[int] = Field(
         default_factory=lambda: [42, 43, 44], min_length=1, max_length=30
     )
@@ -119,8 +119,6 @@ class ExperimentConfig(StrictModel):
             raise ValueError("seeds must be unique integers between 0 and 2^32-1")
         if len({a.name for a in self.agents}) != len(self.agents):
             raise ValueError("agent names must be unique")
-        if self.periods * len(self.seeds) * len(self.agents) > 300000:
-            raise ValueError("experiment exceeds 300,000 firm-periods")
         if self.market.shock_period and self.market.shock_period > self.periods:
             raise ValueError("shock_period must fall within the experiment")
         for a in self.agents:
@@ -133,11 +131,15 @@ class ExperimentConfig(StrictModel):
                 <= self.market.price_ceiling
             ):
                 raise ValueError("fixed_price must fall within the price bounds")
-        calls = len(self.seeds) * sum(
-            math.ceil(self.periods / a.interval) for a in self.agents if a.kind == "llm"
-        )
-        if calls > 10000:
-            raise ValueError(
-                "experiment exceeds 10,000 model calls; reduce periods/seeds or increase cadence"
-            )
+        llms = [agent for agent in self.agents if agent.kind == "llm"]
+        if llms:
+            if self.periods > 10_000:
+                raise ValueError("experiments with an LLM are limited to 10,000 rounds per seed")
+            if self.periods * len(self.seeds) * len(self.agents) > 300_000:
+                raise ValueError("experiments with an LLM are limited to 300,000 firm-periods")
+            calls = len(self.seeds) * sum(math.ceil(self.periods / agent.interval) for agent in llms)
+            if calls > 10_000:
+                raise ValueError(
+                    "experiment exceeds 10,000 model calls; reduce periods/seeds or increase cadence"
+                )
         return self
