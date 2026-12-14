@@ -6,7 +6,7 @@ import os
 from fastapi.testclient import TestClient
 import pytest
 
-from econbench import api
+from econbench import api, feedback
 from econbench.distribution import artifact_name, parse_artifact_name
 from econbench.downloads import DownloadCatalog, publish, read_checksums, sha256_file
 from econbench.site import is_public_path
@@ -61,6 +61,32 @@ def test_workspace_and_traversal_attempts_stay_private(client, path):
 def test_public_paths_only_allow_reads(client):
     assert client.post("/").status_code == 401
     assert client.delete("/downloads/manifest.json").status_code == 401
+
+
+def test_feedback_submits_privately_without_workspace_login(client, monkeypatch):
+    recipient = "private@example.test"
+    monkeypatch.setenv("ECONBENCH_FEEDBACK_RECIPIENT", recipient)
+    monkeypatch.setattr(feedback, "_reserve_submission", lambda: True)
+    delivered = []
+    monkeypatch.setattr(feedback, "_send_report", lambda *report: delivered.append(report))
+    message = "Clicking Export leaves the page blank."
+    page = client.get("/feedback")
+    assert page.status_code == 200 and recipient not in page.text
+    assert "form-action 'self'" in page.headers["content-security-policy"]
+    assert client.post(
+        "/feedback", data={"message": message}, headers={"Origin": "https://example.test"}
+    ).status_code == 403
+    assert client.post(
+        "/feedback", data={"message": "short"}, headers={"Origin": "https://testserver"}
+    ).status_code == 422
+    assert delivered == []
+    result = client.post(
+        "/feedback", data={"message": message}, headers={"Origin": "https://testserver"}
+    )
+    assert result.status_code == 200 and "Your bug report was submitted." in result.text
+    assert recipient not in result.text
+    assert delivered == [(recipient, message)]
+    assert client.get("/app/").status_code == 401
 
 
 @pytest.mark.parametrize(

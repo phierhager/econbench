@@ -77,7 +77,9 @@ app = FastAPI(
 app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(BrowserSessionMiddleware)
 app.add_middleware(WorkspaceAuthMiddleware)
-app.add_middleware(SecurityHeadersMiddleware, is_public=site.is_public_path)
+app.add_middleware(
+    SecurityHeadersMiddleware, is_public=site.is_public_path, public_form_path=site.feedback.PATH
+)
 store = Store(os.environ.get("ECONBENCH_DATA_DIR", ".econbench"))
 pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="econbench")
 cancel_events = {}

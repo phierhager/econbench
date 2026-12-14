@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Report a bug · EconBench</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
+    <link rel="stylesheet" href="/site/landing.css" />
+    <link rel="stylesheet" href="/site/feedback.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/">
+        <img src="/favicon.ico" alt="" width="28" height="28" />
+        EconBench
+      </a>
+    </header>
+    <main class="feedback">
+      <h1>Report a bug</h1>
+      {{notice}}
+      <form method="post" action="/feedback">
+        <label for="message">What went wrong?</label>
+        <p id="feedback-help">Include what you were doing, what you expected, and what happened. Leave out passwords, API keys, and private experiment data.</p>
+        <textarea id="message" name="message" rows="8" minlength="10" maxlength="4000" aria-describedby="feedback-help" required>{{message}}</textarea>
+        <button class="button" type="submit">Send bug report</button>
+      </form>
+    </main>
+  </body>
+</html>

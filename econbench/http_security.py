@@ -42,8 +42,9 @@ class SecurityHeadersMiddleware:
     in so this module stays independent of the site's routing.
     """
 
-    def __init__(self, app, is_public=lambda path: False):
+    def __init__(self, app, is_public=lambda path: False, public_form_path=None):
         self.app, self.is_public = app, is_public
+        self.public_form_path = public_form_path
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -55,7 +56,11 @@ class SecurityHeadersMiddleware:
         )
         origin = headers.get("origin")
         if scope.get("method") in MUTATING_METHODS and origin is not None:
-            if urlsplit(origin).netloc != headers.get("host"):
+            try:
+                origin_host = urlsplit(origin).netloc
+            except ValueError:
+                origin_host = None
+            if not origin_host or origin_host != headers.get("host"):
                 response = JSONResponse(
                     {"detail": "Cross-origin experiment mutations are disabled"},
                     status_code=403,
@@ -69,6 +74,8 @@ class SecurityHeadersMiddleware:
             https=scope.get("scheme") == "https",
             public=self.is_public(scope.get("path", "")),
         )
+        if scope.get("path") == self.public_form_path:
+            extra["Content-Security-Policy"] = PUBLIC_CSP.replace("form-action 'none'", "form-action 'self'")
 
         async def wrapped(message):
             if message["type"] == "http.response.start":

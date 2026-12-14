@@ -1,8 +1,4 @@
-"""Public website: landing page, desktop downloads and crawler policy.
-
-Everything not explicitly listed by ``is_public_path`` stays behind the
-workspace login. Only safe read methods are ever public.
-"""
+"""Public website: landing page, desktop downloads, feedback and crawler policy."""
 
 from pathlib import Path
 
@@ -10,10 +6,11 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import feedback
 from .downloads import DownloadCatalog
 
 SITE = Path(__file__).parent / "static" / "site"
-PUBLIC_EXACT = frozenset({"/", "/healthz", "/favicon.ico", "/robots.txt"})
+PUBLIC_EXACT = frozenset({"/", "/healthz", "/favicon.ico", "/robots.txt", feedback.PATH})
 PUBLIC_PREFIXES = ("/site/", "/downloads/")
 PUBLIC_METHODS = frozenset({"GET", "HEAD"})
 
@@ -29,7 +26,10 @@ def is_public_path(path: str) -> bool:
 
 
 def is_public_request(scope) -> bool:
-    return scope.get("method") in PUBLIC_METHODS and is_public_path(scope.get("path", ""))
+    method, path = scope.get("method"), scope.get("path", "")
+    return (method == "POST" and path == feedback.PATH) or (
+        method in PUBLIC_METHODS and is_public_path(path)
+    )
 
 
 @router.api_route("/", methods=["GET", "HEAD"])
@@ -65,4 +65,5 @@ def download(filename: str):
 
 def install(app: FastAPI) -> None:
     app.include_router(router)
+    app.include_router(feedback.router)
     app.mount("/site", StaticFiles(directory=SITE), name="site")

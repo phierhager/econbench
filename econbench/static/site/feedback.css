@@ -1,0 +1,34 @@
+.feedback {
+  max-width: 46rem;
+}
+
+.feedback form {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.feedback label {
+  font-weight: 650;
+}
+
+.feedback form p {
+  margin: 0;
+}
+
+.feedback textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.85rem;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #686863;
+  border-radius: 0.4rem;
+  resize: vertical;
+}
+
+.feedback button {
+  justify-self: start;
+  font: inherit;
+  cursor: pointer;
+}
