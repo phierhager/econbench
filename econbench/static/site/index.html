@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#142b2c" />
+    <meta name="theme-color" content="#f6f5f0" />
     <title>EconBench · Pricing competition laboratory</title>
     <meta
       name="description"
-      content="Download EconBench for Windows, macOS or Linux: an auditable laboratory for LLM pricing agents, market outcomes and consumer welfare."
+      content="Download EconBench for Windows, macOS, or Linux and run AI pricing experiments on your computer."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
-    <link rel="stylesheet" href="/site/landing.css" />
-    <script type="module" src="/site/landing.js"></script>
+    <link rel="stylesheet" href="/site/landing.css?v=4" />
+    <script type="module" src="/site/landing.js?v=4"></script>
   </head>
   <body>
     <header class="top">
@@ -19,56 +19,46 @@
         <img src="/favicon.ico" alt="" width="28" height="28" />
         EconBench
       </a>
-      <a class="ghost" href="/app/">Open web workspace</a>
+      <nav aria-label="Main navigation">
+        <a href="#downloads">Downloads</a>
+        <a href="https://arxiv.org/abs/2612.15329v1">Research paper</a>
+      </nav>
     </header>
     <main>
       <section class="hero">
-        <p class="eyebrow">Pricing competition laboratory</p>
-        <h1>Test how AI pricing agents compete, on your own computer.</h1>
-        <p class="lead">
-          Define a market, deploy LLM or learning-algorithm firms, run
-          independent seeds and export auditable evidence on prices, profits
-          and consumer welfare. The desktop program and the web workspace share
-          the same interface.
-        </p>
-        <div class="cta">
-          <a id="primary-download" class="button" href="#downloads">Download EconBench</a>
-          <span id="primary-note" class="note"></span>
+        <div>
+          <p class="eyebrow">Pricing competition laboratory</p>
+          <h1>Download EconBench</h1>
+          <p class="lead">Run AI pricing experiments on your computer. Compare firms’ pricing strategies and measure their effects on prices, profits, and consumer welfare.</p>
+          <div class="cta">
+            <a id="primary-download" class="button" href="#downloads">See desktop downloads</a>
+            <a class="workspace-link" href="/app/">Open web workspace <span aria-hidden="true">↗</span></a>
+          </div>
+          <p id="primary-note" class="note" hidden></p>
         </div>
+        <ol class="workflow" aria-label="Experiment workflow">
+          <li><span>Set up a market</span><p>Choose firms, demand, costs, and pricing agents.</p></li>
+          <li><span>Compare outcomes</span><p>Run independent seeds and estimate uncertainty.</p></li>
+          <li><span>Export the evidence</span><p>Keep configurations, prompts, and model outputs for audit.</p></li>
+        </ol>
       </section>
 
       <section id="downloads" aria-labelledby="downloads-title">
-        <h2 id="downloads-title">Downloads</h2>
-        <p id="release-line" class="muted">Loading available builds…</p>
+        <h2 id="downloads-title">Desktop downloads</h2>
+        <p id="release-line" class="muted" role="status">Checking for desktop builds…</p>
+        <noscript><p>Enable JavaScript to check for builds, or <a href="/app/">open the web workspace</a>.</p></noscript>
         <ul id="platforms" class="platforms"></ul>
-        <p class="muted small">
-          The SHA-256 checksum appears below each download.
+        <p id="download-details" class="muted small" hidden>
+          A SHA-256 checksum is shown below each download.
           <a id="verify-link" href="#downloads" target="_blank" rel="noopener noreferrer" hidden>Published release checksums</a>
-          Experiments and results stay on your computer. Model API calls use
-          your own provider key, which the program keeps only in memory.
+          Desktop experiments and results stay on your computer.
         </p>
-      </section>
-
-      <section class="features" aria-label="Capabilities">
-        <article>
-          <h3>Deploy any pricing system</h3>
-          <p>OpenAI, Claude, Gemini, compatible endpoints, Ollama, and classic learners such as Exp3, UCB and Q-learning.</p>
-        </article>
-        <article>
-          <h3>Measure what matters</h3>
-          <p>Price elevation, consumer and producer surplus, welfare, concentration and regret with seed-level confidence intervals.</p>
-        </article>
-        <article>
-          <h3>Audit every decision</h3>
-          <p>Exports retain configurations, prompts, structured model outputs, usage and timing for each period.</p>
-        </article>
       </section>
     </main>
     <footer>
-      <a href="/feedback">Report a bug</a>
       <span>EconBench</span>
+      <a href="/feedback">Report a bug</a>
       <a href="https://arxiv.org/abs/2610.21711" target="_blank" rel="noopener noreferrer">Research foundation</a>
-      <a href="https://arxiv.org/abs/2612.15329v1" target="_blank" rel="noopener noreferrer">Research paper</a>
     </footer>
   </body>
 </html>

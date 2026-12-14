@@ -52,15 +52,19 @@ assert.match(cards[0].textContent, /Download Intel/);
 assert.match(cards[0].textContent, /Download Apple silicon/);
 assert.match(doc.body.textContent, new RegExp(digest));
 assert.match(doc.getElementById("release-line").textContent, /Version 1\.2\.3/);
+assert.equal(doc.getElementById("download-details").hidden, false);
 assert.equal(doc.getElementById("verify-link").getAttribute("href"), manifest.releases_url);
 
 // A private release page is omitted when no public release URL is configured.
 doc = page("Mozilla/5.0 (X11; Linux x86_64)");
 render({ ...manifest, available: false, version: null, files: [], releases_url: null }, "linux");
 assert.match(doc.getElementById("release-line").textContent, /not been published/);
-assert.equal(doc.querySelectorAll("#platforms a").length, 0);
+assert.equal(doc.querySelectorAll("#platforms > li").length, 0);
+assert.ok(doc.getElementById("download-details").hidden);
 assert.ok(doc.getElementById("verify-link").hidden);
 assert.equal(doc.getElementById("primary-download").getAttribute("href"), "#downloads");
+assert.match(doc.getElementById("primary-download").textContent, /desktop downloads/);
+assert.ok(doc.getElementById("primary-note").hidden);
 
 // Hostile manifest content is shown as text and never becomes a link target.
 doc = page("Mozilla/5.0 (Windows NT 10.0)");

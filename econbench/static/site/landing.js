@@ -71,10 +71,13 @@ export function render(manifest, platform = detectPlatform()) {
     ? `Version ${manifest.version}, published ${new Date(manifest.published_at).toLocaleDateString()}.`
     : "Desktop builds have not been published on this server yet.";
   const ordered = platform ? [platform, ...ORDER.filter((p) => p !== platform)] : ORDER;
-  for (const key of ordered) {
-    const builds = manifest.files.filter((f) => f.platform === key);
-    list.append(card(key, builds, manifest.releases_url, key === platform));
+  if (manifest.available || manifest.releases_url) {
+    for (const key of ordered) {
+      const builds = manifest.files.filter((f) => f.platform === key);
+      list.append(card(key, builds, manifest.releases_url, key === platform));
+    }
   }
+  document.getElementById("download-details").hidden = !manifest.available;
   const verify = document.getElementById("verify-link");
   verify.hidden = !manifest.releases_url;
   if (manifest.releases_url) verify.href = safeUrl(manifest.releases_url);
@@ -87,11 +90,13 @@ export function render(manifest, platform = detectPlatform()) {
     primary.setAttribute("download", "");
     primary.textContent = `Download for ${LABELS[platform]}`;
     note.textContent = `Version ${manifest.version} · ${formatSize(mine.size)}`;
+    note.hidden = false;
   } else {
     primary.href = "#downloads";
     primary.removeAttribute("download");
-    primary.textContent = "See downloads";
+    primary.textContent = "See desktop downloads";
     note.textContent = "";
+    note.hidden = true;
   }
 }
 
@@ -102,7 +107,7 @@ async function main() {
     render(await response.json());
   } catch {
     document.getElementById("release-line").textContent =
-      "The download list could not be loaded. Please try again later.";
+      "The download list is temporarily unavailable.";
   }
 }
 
